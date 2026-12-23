@@ -1,0 +1,151 @@
+import { z } from 'zod';
+import { allergenList, dietInput } from '../accounts/validation.js';
+
+const numberWords = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const countPattern = '(\\d{1,2}|zero|one|two|three|four|five|six|seven|eight|nine|ten)';
+const cuisines = ['South Indian', 'North Indian', 'Street Food', 'Chinese', 'Biryani', 'Healthy', 'Desserts', 'Seafood'];
+
+export const foodRequest = z.strictObject({
+  query: z.string().trim().min(1).max(100).optional(),
+  restaurant: z.string().trim().min(1).max(100).optional(),
+  cuisine: z.string().trim().min(1).max(60).optional(),
+  quantity: z.int().min(1).max(50).default(1),
+  max_total_paise: z.int().min(0).max(100_000_000).optional(),
+  max_eta_minutes: z.int().min(1).max(1_440).optional(),
+  min_spice_level: z.int().min(0).max(5).optional(),
+  max_spice_level: z.int().min(0).max(5).optional(),
+  diet: dietInput.optional(),
+  exclude_allergens: allergenList.optional(),
+});
+
+export type FoodRequest = z.output<typeof foodRequest>;
+export type CartRestrictions = Pick<FoodRequest, 'max_total_paise' | 'max_eta_minutes' | 'diet' | 'exclude_allergens'>;
+export type ChatPlan =
+  | { kind: 'find'; add: boolean; food: FoodRequest }
+  | { kind: 'quantity'; quantity: number; target?: string }
+  | { kind: 'swap'; target?: string; replacement?: string; lessSpicy: boolean }
+  | { kind: 'remove'; target?: string }
+  | { kind: 'choose'; position: number }
+  | { kind: 'track' | 'cancel'; orderId?: string }
+  | { kind: 'cart' | 'clear' | 'preview' | 'clarify' };
+
+export function isApproval(text: string) {
+  return /^(?:yes(?:,?\s+please|,?\s+place (?:it|the order))?|confirm(?: (?:it|the order))?|place (?:it|the order))[.!]?$/i.test(text.trim());
+}
+
+export function isDecline(text: string) {
+  return /^(?:no(?:,?\s+thanks?)?|not yet|don['’]t place (?:it|the order)|stop checkout)[.!]?$/i.test(text.trim());
+}
+
+function count(value?: string) {
+  if (!value) return 1;
+  return /^\d+$/.test(value) ? Number(value) : numberWords.indexOf(value.toLowerCase());
+}
+
+function limit(value: string | undefined, maximum: number) {
+  if (!value) return undefined;
+  const parsed = Number(value.replaceAll(',', ''));
+  return Number.isFinite(parsed) && parsed <= maximum ? parsed : undefined;
+}
+
+const moneyPattern = /(?:\b(?:under|below|less than|up to|at most|max(?:imum)?|budget(?: of| is)?|within)\s*₹?\s*((?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?)(?![\d]|[,.]\d|\s*(?:min(?:ute)?s?\b|hours?\b))|₹\s*(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{1,2})?)\s*(?:rupees|inr)\b)/i;
+const etaPattern = /\b(?:within|in|under|by|less than|at most)?\s*(\d{1,4})\s*(?:minutes?|mins?)\b/i;
+const knownAllergen = /\b(?:tree nuts?|peanuts?|groundnuts?|nuts?|dairy|milk|eggs?|gluten|shellfish|prawns?|shrimp|crabs?|soy(?:a|beans?)?)\b/gi;
+const restrictionPhrase = /\b(?:allergic to|allerg(?:y|ies)\s*(?:to|:)|without|avoid|no)\s+([^,.!?;]+?)(?=\s+(?:under|within|that|because|in \d|and i|i am|i'm|i’m|please)\b|[,.!?;]|$)/gi;
+const allergenListPhrase = new RegExp(
+  '\\b(?:allergic to|allerg(?:y|ies)\\s*(?:to|:)|without|avoid|no)\\s+(' + knownAllergen.source +
+  '(?:(?:,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)' + knownAllergen.source + ')*)', 'gi',
+);
+const allergenSynonyms: Record<string, string> = { prawn: 'shellfish', prawns: 'shellfish', shrimp: 'shellfish', crab: 'shellfish', crabs: 'shellfish' };
+
+export function extractFood(text: string): FoodRequest {
+  const lowered = text.toLowerCase();
+  const money = text.match(moneyPattern);
+  const rupees = limit(money?.[1] ?? money?.[2] ?? money?.[3], 1_000_000);
+  const minutes = limit(text.match(etaPattern)?.[1], 1_440);
+  const diet = /\bjain\b/.test(lowered) ? 'jain'
+    : /\bno (?:meat|non[- ]?veg(?:etarian)?)\b/.test(lowered) ? 'veg'
+    : /\b(?:non[- ]?veg(?:etarian)?|nonvegetarian)\b/.test(lowered) ? 'nonveg'
+      : /\beggetarian\b/.test(lowered) ? 'eggetarian'
+        : /\b(?:veg|vegetarian|meat[- ]free|no meat)\b/.test(lowered) ? 'veg' : undefined;
+  const avoid = [...lowered.matchAll(restrictionPhrase)].flatMap(([, phrase]) => {
+    return phrase.split(/\s+(?:or|and)\s+|[/&]/).map((part) => part.trim()).flatMap((part) => {
+      if (/^(?:meat|non[- ]?veg|spice|spicy|problem|thanks|thank you)\b/.test(part)) return [];
+      const matches = [...part.matchAll(knownAllergen)].map(([name]) => allergenSynonyms[name] ?? name);
+      return matches.length ? matches : part.length <= 40 && /^[\p{L}\s_-]+$/u.test(part) ? [part] : ['unverified ingredient'];
+    });
+  });
+  for (const [, phrase] of lowered.matchAll(allergenListPhrase)) {
+    for (const [name] of phrase.matchAll(knownAllergen)) avoid.push(allergenSynonyms[name] ?? name);
+  }
+  for (const match of lowered.matchAll(/\b(gluten|dairy|milk|egg|peanut|nut|soy|shellfish)[ -]free\b/g)) avoid.push(match[1]);
+  const allergens = allergenList.safeParse([...new Set(avoid)]);
+  const mild = /\b(?:mild|not spicy|less spicy|low spice|no spice|bland)\b/.test(lowered);
+  const spicy = !mild && /\b(?:spicy|high spice|extra hot|teekha|tikha)\b/.test(lowered);
+  return {
+    quantity: 1,
+    ...(rupees !== undefined ? { max_total_paise: Math.max(0, Math.round(rupees * 100) - (/^\s*(?:under|below|less than)\b/i.test(money![0]) ? 1 : 0)) } : {}),
+    ...(minutes ? { max_eta_minutes: minutes } : {}),
+    ...(diet ? { diet } : {}),
+    ...(avoid.length ? { exclude_allergens: allergens.success ? allergens.data : ['unverified ingredient'] } : {}),
+    ...(mild ? { max_spice_level: 2 } : {}),
+    ...(spicy ? { min_spice_level: 3 } : {}),
+  };
+}
+
+export function cartRestrictions(food: FoodRequest): CartRestrictions {
+  const { max_total_paise, max_eta_minutes, diet, exclude_allergens } = food;
+  return Object.fromEntries(Object.entries({ max_total_paise, max_eta_minutes, diet, exclude_allergens }).filter(([, value]) => value !== undefined));
+}
+
+function foodName(text: string) {
+  return text.replace(/\bbiryanis\b/gi, 'biryani').replace(/\bdosas\b/gi, 'dosa')
+    .replace(/\b(?:please|for the office|for dinner|for lunch|tonight)\b/gi, ' ')
+    .replace(/\s+/g, ' ').trim().replace(/^[\s,.!?]+|[\s,.!?]+$/g, '');
+}
+
+export function localPlan(text: string, food = extractFood(text)): ChatPlan {
+  const normalized = text.trim().replace(/[.!?]+$/g, '');
+  const orderId = normalized.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/i)?.[0];
+  if (/^(?:track|where is|status of|check on)\b/i.test(normalized) && /\border\b/i.test(normalized)) return { kind: 'track', orderId };
+  if (/^cancel\b/i.test(normalized) && /\border\b/i.test(normalized)) return { kind: 'cancel', orderId };
+  if (/^(?:clear|empty)(?: my| the)? cart$/i.test(normalized)) return { kind: 'clear' };
+  if (/^(?:view|show|what'?s in)(?: my| the)? cart$/i.test(normalized)) return { kind: 'cart' };
+  if (/^(?:checkout|check out|(?:review|preview)(?: my| the)? (?:cart|order)|i.m ready to order)$/i.test(normalized)) return { kind: 'preview' };
+  const option = normalized.match(/^(?:add |take |i want |get me |choose )?(?:option |number )?([1-3]|first|second|third)(?: one| option)?$/i);
+  if (option) return { kind: 'choose', position: ['first', 'second', 'third'].indexOf(option[1].toLowerCase()) + 1 || Number(option[1]) };
+
+  const quantityEdit = normalized.match(new RegExp('^(?:make|set|change)\\s+(?:the\\s+)?(.+?)\\s+(?:quantity\\s+)?(?:to\\s+)?' + countPattern + '(?:\\s+(?:portions?|servings?))?$', 'i'));
+  if (quantityEdit) return { kind: 'quantity', target: /^(?:it|that|that one)$/i.test(quantityEdit[1]) ? undefined : quantityEdit[1], quantity: count(quantityEdit[2]) };
+  const swap = normalized.match(/^(?:swap|replace|change)\s+(?:the\s+)?(.+?)\s+(?:for|with|to)\s+(.+)$/i);
+  if (swap) {
+    const lessSpicy = /\b(?:less spicy|milder|mild|not as spicy)\b/i.test(swap[2]);
+    return { kind: 'swap', target: /^(?:it|that|that one)$/i.test(swap[1]) ? undefined : swap[1],
+      replacement: /^(?:something|anything|a different|another)|^less spicy$/i.test(swap[2]) ? undefined : foodName(swap[2]), lessSpicy };
+  }
+  if (/^(?:something|make it) (?:milder|less spicy)$/i.test(normalized)) return { kind: 'swap', lessSpicy: true };
+  const remove = normalized.match(/^remove\s+(?:the\s+)?(.+)$/i);
+  if (remove) return { kind: 'remove', target: /^(?:it|that|that one)$/i.test(remove[1]) ? undefined : remove[1] };
+
+  const from = normalized.match(/\bfrom\s+([^,.!?]+?)(?=\s+(?:please|under|within|that|for \d)\b|[,!?]|$)/i);
+  const countPrefix = normalized.match(new RegExp('^(?:(?:please )?(?:order|add|get me|i want|i.d like|give me)\\s+)?' + countPattern + '\\s+(?=[\\p{L}])', 'iu'));
+  const countSuffix = normalized.match(new RegExp('\\bfor\\s+' + countPattern + '\\s*$', 'i'));
+  food.quantity = count(countPrefix?.[1] ?? countSuffix?.[1]);
+  let description = normalized.replace(allergenListPhrase, '').replace(restrictionPhrase, '').replace(moneyPattern, '').replace(etaPattern, '');
+  if (from) description = description.replace(from[0], '');
+  if (countPrefix) description = description.replace(countPrefix[0], '');
+  if (countSuffix) description = description.replace(countSuffix[0], '');
+  const query = foodName(description
+    .replace(/^(?:(?:can you|could you|please)\s+)*(?:order|add|find|show|suggest|recommend|get me|give me|i want|i.d like|i.ll have)\s+(?:me\s+)?/i, '')
+    .replace(/\b(?:whatever (?:they|you) recommend|that arrives|within|arrives|budget|food|meals?|options?|dinner|lunch|vegetarian|non[- ]?veg(?:etarian)?|eggetarian|jain|nice|something|anything|light|spicy|(?:gluten|dairy|milk|egg|peanut|nut|soy|shellfish)[ -]free|quick|fast|mild|less|an?|some|veg only|i am|i.m|i)\b/gi, ' '));
+  const cuisine = cuisines.find((item) => query.toLowerCase() === item.toLowerCase())
+    ?? (/^(?:dessert|sweet|sweets)$/i.test(query) ? 'Desserts' : /^(?:salad|healthy)$/i.test(query) ? 'Healthy' : undefined);
+  if (!from && !cuisine && !/[a-z]{2}/i.test(query) && !Object.keys(cartRestrictions(food)).length
+      && food.min_spice_level === undefined && food.max_spice_level === undefined) return { kind: 'clarify' };
+  if (!from && !cuisine && /^(?:hi|hey|hello|what can you do|thanks|thank you|okay|ok|order|anything good)$/i.test(query)) return { kind: 'clarify' };
+  return {
+    kind: 'find', add: !/^(?:find|show|suggest|recommend|what.*(?:available|options)|browse)\b/i.test(normalized),
+    food: { ...food, ...(from ? { restaurant: foodName(from[1]).slice(0, 100) } : {}),
+      ...(cuisine ? { cuisine } : /[\p{L}]{2}/u.test(query) ? { query: query.slice(0, 100) } : {}) },
+  };
+}

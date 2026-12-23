@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { test, type TestContext } from 'node:test';
+import { configuredInterpreter } from '../apps/api/genie/model.js';
+import type { GenieCart, GenieEvent, GeniePreview } from '../src/genie-events.js';
+import { expectError, post, withServer } from './support/api.js';
+
+async function fixture(t: TestContext, config?: Parameters<typeof withServer>[0]) {
+  const { db, baseUrl, close } = await withServer(config);
+  const ids: string[] = [];
+  t.after(async () => {
+    try { await db.user.deleteMany({ where: { id: { in: ids } } }); }
+    finally { await close(); }
+  });
+
+  async function user(overrides: object = {}) {
+    const issue = await post(baseUrl, '/eval/token', {
+      city: 'Hyderabad', diet: 'veg', allergens: [], budget: 500, ...overrides,
+    });
+    assert.equal(issue.status, 200);
+    const { token } = await issue.json() as { token: string };
+    const headers = { Authorization: `Bearer ${token}` };
+    const profile = await fetch(`${baseUrl}/profile`, { headers });
+    assert.equal(profile.status, 200);
+    const { user } = await profile.json() as { user: { id: string } };
+    ids.push(user.id);
+    return {
+      id: user.id,
+      async send(text: string, approval?: string) {
+        const reply = await post(baseUrl, '/genie/chat', { text, ...(approval ? { approval_id: approval } : {}) }, headers);
+        assert.equal(reply.status, 200, await reply.clone().text());
+        assert.match(reply.headers.get('Content-Type') ?? '', /^application\/x-ndjson/);
+        const events = (await reply.text()).trim().split('\n').map((line) => JSON.parse(line) as GenieEvent);
+        assert.equal(events.at(-1)?.type, 'done', JSON.stringify(events));
+        return events;
+      },
+      async cart() {
+        const response = await fetch(`${baseUrl}/genie/cart`, { headers });
+        assert.equal(response.status, 200, await response.clone().text());
+        return await response.json() as GenieCart;
+      },
+      async seedCart(quantity: number, dish_id = 'D0084') {
+        const response = await post(baseUrl, '/cart/items', { dish_id, quantity }, headers);
+        assert.equal(response.status, 200, await response.text());
+      },
+    };
+  }
+
+  return { db, baseUrl, user };
+}
+
+function preview(events: GenieEvent[]): GeniePreview {
+  const found = events.find((event) => event.type === 'preview' && event.preview !== null);
+  assert(found?.type === 'preview' && found.preview, JSON.stringify(events));
+  return found.preview;
+}
+
+function placed(events: GenieEvent[]) {
+  return events.find((event) => event.type === 'order' && event.order.status === 'PLACED');
+}
+
+function text(events: GenieEvent[]) {
+  return events.flatMap((event) => event.type === 'delta' ? [event.text] : []).join('');
+}
+
+function used(events: GenieEvent[], name: string) {
+  return events.some((event) => event.type === 'tool' && event.name === name && event.status === 'done');
+}
+
+test('Genie streams MCP search, cart and preview for a spicy vegetarian request with hard limits', async (t) => {
+  const { user, db, baseUrl } = await fixture(t);
+  await expectError(await post(baseUrl, '/genie/chat', { text: 'yes' }), 401, 'AUTH_REQUIRED');
+  const shopper = await user({ city: 'Bengaluru' });
+  const first = await shopper.send('order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian');
+  assert.equal(first[1]?.type, 'delta', JSON.stringify(first));
+  for (const tool of ['view_cart', 'search_restaurants', 'get_menu', 'add_to_cart', 'preview_order']) assert(used(first, tool), tool);
+  assert(!first.some((event) => event.type === 'tool' && event.name === 'place_order'));
+  const quote = preview(first);
+  assert.equal(quote.approval_step, 'first');
+  assert(!('confirmation_id' in quote));
+  assert(quote.total_paise < 30_000);
+  assert(quote.eta_minutes !== null && quote.eta_minutes <= 30);
+  const cart = await shopper.cart();
+  assert.equal(cart.constraints.max_total_paise, 29_999);
+  assert.equal(cart.constraints.max_eta_minutes, 30);
+  assert.deepEqual(cart.constraints.exclude_allergens, ['peanut']);
+  assert(cart.items.every(({ dish }) => dish.veg_type === 'veg' && dish.spice_level >= 3 && !dish.allergens.includes('peanut')));
+  assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
+  assert(!placed(await shopper.send('yes')));
+  assert(!placed(await shopper.send('yes', randomUUID())));
+  const approved = await shopper.send('yes', quote.approval_id);
+  assert(placed(approved), JSON.stringify(approved));
+  assert(used(approved, 'place_order'));
+  assert.deepEqual((await shopper.cart()).items, []);
+  assert(!placed(await shopper.send('yes', quote.approval_id)));
+});
+
+test('one clarifying question, quantity edits and a milder swap produce fresh previews', async (t) => {
+  const { user, db } = await fixture(t);
+  const shopper = await user();
+  const ambiguous = await shopper.send('make it two');
+  assert.match(text(ambiguous), /Which dish/i);
+  assert.equal([...text(ambiguous).matchAll(/\?/g)].length, 1);
+  assert.deepEqual((await shopper.cart()).items, []);
+  await shopper.seedCart(1, 'D0079');
+  const initial = preview(await shopper.send('Review my cart'));
+  const double = preview(await shopper.send('yes, but make it two', initial.approval_id));
+  assert.equal(double.items[0].quantity, 2);
+  assert.notEqual(double.approval_id, initial.approval_id);
+  const oldCart = await shopper.cart();
+  const replacement = preview(await shopper.send('swap the paneer for something less spicy'));
+  assert.equal(replacement.items[0].quantity, 2);
+  assert.notEqual(replacement.items[0].dish_id, double.items[0].dish_id);
+  assert((await shopper.cart()).items[0].dish.spice_level < oldCart.items[0].dish.spice_level);
+  assert(!placed(await shopper.send('yes', double.approval_id)));
+  assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
+  assert(placed(await shopper.send('yes', replacement.approval_id)));
+});
+
+test('a high-value preview requires two approvals bound to separate turns and to the current user', async (t) => {
+  const { user, db } = await fixture(t);
+  const owner = await user();
+  const other = await user();
+  await owner.seedCart(10);
+  const first = preview(await owner.send('Review my cart'));
+  assert.equal(first.requires_second_confirmation, true);
+  assert(!placed(await other.send('yes', first.approval_id)));
+  const firstYes = await owner.send('yes', first.approval_id);
+  assert(!placed(firstYes));
+  const second = preview(firstYes);
+  assert.equal(second.approval_step, 'second');
+  assert.notEqual(second.approval_id, first.approval_id);
+  assert.equal(second.total_paise, first.total_paise);
+  assert(!placed(await owner.send('yes', first.approval_id)));
+  assert.equal(await db.order.count({ where: { userId: owner.id } }), 0);
+  assert(placed(await owner.send('yes', second.approval_id)));
+  assert.equal(await db.order.count({ where: { userId: owner.id } }), 1);
+});
+
+test('suggestions can be selected across turns, while an incompatible request leaves the cart untouched', async (t) => {
+  const { user } = await fixture(t);
+  const shopper = await user({ allergens: ['peanut', 'egg'] });
+  const rejected = await shopper.send('egg fried rice please');
+  assert.match(text(rejected), /couldn’t find an available match/i);
+  assert.deepEqual((await shopper.cart()).items, []);
+  const offered = await shopper.send('Show vegetarian options under ₹300');
+  const choices = offered.find((event) => event.type === 'suggestions');
+  assert(choices?.suggestions.length, JSON.stringify(offered));
+  assert.deepEqual((await shopper.cart()).items, []);
+  const picked = preview(await shopper.send('Add option 1'));
+  assert.equal(picked.items[0].dish_id, choices.suggestions[0].dish_id);
+  assert(picked.total_paise < 30_000);
+});
+
+test('the configured interpreter can suggest a dish while explicit limits and approval stay in Genie', async (t) => {
+  const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+  const model = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    requests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+      choices: [{ message: { tool_calls: [{ function: {
+        name: 'interpret_food_request',
+        arguments: JSON.stringify({ action: 'add', query: 'Veg Dum Biryani', preferences: { max_total_paise: 100_000 } }),
+      } }] } }],
+      usage: { prompt_tokens: 120, completion_tokens: 18 },
+    }));
+  });
+  model.listen(0, '127.0.0.1');
+  await once(model, 'listening');
+  const address = model.address();
+  assert(address && typeof address !== 'string');
+  t.after(() => new Promise<void>((resolve, reject) => model.close((error) => error ? reject(error) : resolve())));
+
+  const { user, db } = await fixture(t, {
+    interpretGenie: configuredInterpreter({
+      GENIE_MODEL_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
+      GENIE_MODEL_API_KEY: 'test-provider-key', GENIE_MODEL: 'test-tool-calling-model',
+    }),
+  });
+  const shopper = await user();
+  const first = await shopper.send('I would love a meal under ₹300, no peanuts');
+  const quote = preview(first);
+  assert(quote.total_paise < 30_000);
+  assert.deepEqual(first.at(-1), { type: 'done', usage: { input_tokens: 120, output_tokens: 18 } });
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].messages.filter(({ role }) => role === 'user').map(({ content }) => content),
+    ['I would love a meal under ₹300, no peanuts']);
+  assert.deepEqual((await shopper.cart()).constraints.exclude_allergens, ['peanut']);
+  assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
+  assert(placed(await shopper.send('yes', quote.approval_id)));
+  assert.equal(requests.length, 1);
+});

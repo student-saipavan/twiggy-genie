@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { openDatabase } from '../../src/db.js';
 import { createApp } from './app.js';
+import { configuredInterpreter } from './genie/model.js';
 
 const secureCookies = process.env.NODE_ENV === 'production';
 const webOrigins = process.env.TWIGGY_WEB_ORIGIN
@@ -17,7 +18,7 @@ if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0) {
 
 const port = Number(process.env.PORT ?? 3001);
 const db = openDatabase();
-const server = createApp(db, { secureCookies, webOrigins, trustProxyHops })
+const server = createApp(db, { secureCookies, webOrigins, trustProxyHops, interpretGenie: configuredInterpreter(process.env) })
   .listen(port, '0.0.0.0', () => console.log(`Twiggy API listening on port ${port}`));
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

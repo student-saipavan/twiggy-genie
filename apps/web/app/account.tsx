@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { allergenLabels, cities, dietLabels, type AccountView, type ProfileView } from '../../../src/profile-options';
+import { Genie } from './genie';
 
 type Mode = 'login' | 'signup';
 type Feedback = { kind: 'success' | 'error'; text: string; fields?: Record<string, string> };
@@ -126,6 +127,7 @@ export function Account() {
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [screen, setScreen] = useState<'genie' | 'profile'>('genie');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -162,6 +164,7 @@ export function Account() {
         const data = mode === 'signup' ? { ...credentials, profile: readProfile(form) } : credentials;
         const result = await send<{ user: AccountView }>(`/auth/${mode}`, 'POST', data);
         setUser(result.user);
+        setScreen('genie');
         setFeedback({ kind: 'success', text: mode === 'signup' ? 'Your account is ready.' : 'You’re signed in.' });
       }
     } catch (error) {
@@ -195,12 +198,17 @@ export function Account() {
   const action = user ? 'Save profile' : isSignup ? 'Create account' : 'Sign in';
 
   return (
-    <div className="shell">
+    <div className={`shell ${user ? 'signed-in' : ''}`}>
       <header className="masthead">
         <span className="brand">Twiggy <span>Genie</span></span>
-        {user && <button className="secondary" onClick={logout} disabled={pending}>Sign out</button>}
+        {user && <nav className="account-nav" aria-label="Twiggy">
+          <button type="button" aria-pressed={screen === 'genie'} onClick={() => setScreen('genie')}>Genie</button>
+          <button type="button" aria-pressed={screen === 'profile'} onClick={() => setScreen('profile')}>Profile</button>
+          <button type="button" onClick={logout} disabled={pending}>Sign out</button>
+        </nav>}
       </header>
-      <main className="account-panel" aria-busy={loading || pending}>
+      {user && <Genie key={user.id} profile={user.profile} active={screen === 'genie'} />}
+      <main className="account-panel" aria-busy={loading || pending} hidden={Boolean(user && screen === 'genie')}>
         {loading ? <p role="status">Checking your session…</p> : (
           <>
             <h1>{user ? 'Your profile' : action}</h1>

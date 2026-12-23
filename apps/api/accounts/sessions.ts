@@ -41,6 +41,11 @@ function fromCookie(request: Request) {
   return entry?.slice(sessionCookie.length + 1);
 }
 
+export function accountMcpAuthorization(request: Request) {
+  const token = fromCookie(request);
+  return request.headers.authorization ?? (token && tokenPattern.test(token) ? `Bearer ${token}` : undefined);
+}
+
 async function lookupSession(db: PrismaClient, token?: string, kind?: SessionKind): Promise<AccountSession | null> {
   if (!token || !tokenPattern.test(token)) return null;
 

@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a food ordering project for India AI Open. The commerce API includes a seeded PostgreSQL catalogue, accounts, evaluator tokens, restaurant search, menus, carts, and simulated orders. Its authenticated MCP server exposes the same commerce operations over Streamable HTTP.
+Twiggy Genie is a food ordering project for India AI Open. The web chat streams replies, shows its tool calls, and keeps a live cart. The same commerce tools are available over authenticated Streamable HTTP for other MCP clients.
 
 ## Run locally
 
@@ -14,7 +14,7 @@ npm run db:migrate
 npm run db:seed
 ```
 
-Run `npm run dev:web` and `npm run dev:api` in separate terminals. Open `http://localhost:3000`, select **Create account**, and save your delivery address and food preferences. The API health check is at `http://localhost:3001/health`.
+Run `npm run dev:web` and `npm run dev:api` in separate terminals. Open `http://localhost:3000`, create an account, and start chatting with Genie. Use **Profile** to update your address, add a delivery pin for time estimates, and change food preferences. The API health check is at `http://localhost:3001/health`.
 
 The seed command downloads the official archive, checks its structure and original IDs, and imports 120 restaurants and 3,000 dishes in one transaction. Running it again inserts only missing IDs. It also validates the 40 sample intents for later use by the eval runner. Set `TWIGGY_DATASET_ZIP` to a downloaded archive path to seed without downloading it again.
 
@@ -23,6 +23,14 @@ See [dataset notes](docs/dataset.md) for fields, availability, and expected eval
 See the [Commerce API guide](docs/commerce-api.md) for authenticated search, ETA, cart, checkout, and tracking examples.
 
 See the [MCP guide](docs/mcp.md) for the tool schemas, authenticated client setup, and a reproducible MCP Inspector check.
+
+## Order with Genie
+
+Try “Find something spicy under ₹300” to see dishes, or “Order a vegetarian biryani” to add a match to your cart. Follow up with “make it two” or “swap the biryani for something less spicy.” Each checkout preview shows the items, total, and available ETA. Reply **yes** to approve it. Totals above ₹2,000 require a second **yes** after Genie shows the amount again.
+
+Genie can handle common ordering phrases with its local interpreter. For broader phrasing, set `GENIE_MODEL` and `GENIE_MODEL_API_KEY` in the API environment. Optionally set `GENIE_MODEL_BASE_URL` for a different OpenAI-compatible Chat Completions provider that supports function calls. The provider interprets the user's message. Cart updates and approvals are handled by Genie and the MCP server.
+
+`POST /api/genie/chat` accepts `{"text":"..."}` and streams newline-delimited JSON events. For an approval, also send the `approval_id` from the preview currently shown to the user. The API binds that ID to the account and exact preview stage. `GET /api/genie/cart` reads the cart using MCP. Both accept the web session cookie or an eval bearer token.
 
 ## Accounts and profiles
 
@@ -60,3 +68,5 @@ Seed that test database with the official catalogue before running `npm run test
 Run `npm run test:orders` against the same seeded test database. It verifies confirmation ownership, expiry and reuse, checkout revalidation, the second approval above ₹2,000, competing placement requests, all tracking stages, and cancellation.
 
 Run `npm run test:mcp` to verify input and output schemas, bearer authentication, per-user isolation, and the checkout guardrails through the MCP transport.
+
+Run `npm run test:genie` to verify the streamed chat, budget and allergy filters, quantity edits, swaps, and both checkout approval stages through the live MCP transport.

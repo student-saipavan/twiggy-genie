@@ -36,6 +36,7 @@ model User {
   cart               Cart?
   orderConfirmations OrderConfirmation[]
   orders             Order[]
+  genieConversation  GenieConversation?
 
   @@index([email, createdAt])
   @@map("users")
@@ -152,4 +153,14 @@ model Order {
 
   @@index([userId])
   @@map("orders")
+}
+
+model GenieConversation {
+  userId         String    @id @map("user_id") @db.Uuid
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  context        Json      @default("{}")
+  leaseId        String?   @map("lease_id") @db.Uuid
+  leaseExpiresAt DateTime? @map("lease_expires_at")
+
+  @@map("genie_conversations")
 }

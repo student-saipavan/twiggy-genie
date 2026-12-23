@@ -1,0 +1,289 @@
+'use client';
+
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  formatPaise, type GenieCart, type GenieEvent, type GenieOrder, type GeniePreview, type GenieSuggestion, type GenieTool,
+} from '../../../src/genie-events';
+import { allergenLabels, dietLabels, type ProfileView } from '../../../src/profile-options';
+
+type ToolEvent = Extract<GenieEvent, { type: 'tool' }>;
+type Turn = { id: number; user: string; assistant: string; tools: ToolEvent[]; suggestions?: GenieSuggestion[]; order?: GenieOrder; error?: string };
+
+const toolNames: Record<GenieTool, string> = {
+  search_restaurants: 'Search restaurants', get_menu: 'Read menu', add_to_cart: 'Update cart', view_cart: 'Read cart',
+  preview_order: 'Preview order', place_order: 'Confirm checkout', track_order: 'Track order', cancel_order: 'Cancel order',
+};
+const prompts = ['Find something spicy under ₹300', 'Show vegetarian options', 'Find a dessert under ₹150'];
+const dishDiet = { veg: 'Vegetarian', egg: 'Contains egg', nonveg: 'Non-vegetarian' };
+
+function allergenName(value: string) {
+  return allergenLabels[value as keyof typeof allergenLabels] ?? value.replaceAll('_', ' ');
+}
+
+async function readStream(body: ReadableStream<Uint8Array>, onEvent: (event: GenieEvent) => void) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let completed = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line) as GenieEvent;
+        if (event.type === 'done') completed = true;
+        onEvent(event);
+      }
+    }
+    if (!completed) throw new Error('The connection ended early. Check your cart before trying again.');
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function Preview({ preview, busy, send }: { preview: GeniePreview; busy: boolean; send: (message: string) => void }) {
+  const second = preview.approval_step === 'second';
+  return (
+    <section className="checkout-preview" aria-label={second ? 'Second confirmation' : 'Order preview'}>
+      <div className="preview-heading">
+        <div>
+          <h3>{second ? 'Confirm the total again' : 'Order preview'}</h3>
+          <p>{preview.restaurant.name}</p>
+        </div>
+        <strong>{formatPaise(preview.total_paise)}</strong>
+      </div>
+      <ul className="preview-lines">
+        {preview.items.map((item) => <li key={item.dish_id}><span>{item.quantity} × {item.name}</span><span>{formatPaise(item.line_total_paise)}</span></li>)}
+      </ul>
+      <p className="preview-meta">
+        {preview.delivery_address ? `${preview.delivery_address}, ${preview.delivery_city}` : preview.delivery_city}
+        {preview.eta_minutes !== null ? ` · About ${preview.eta_minutes} min` : ''}
+      </p>
+      <div className="preview-actions">
+        <button type="button" className="primary" disabled={busy} onClick={() => send('yes')}>{second ? 'Yes, confirm again' : 'Yes, confirm preview'}</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => send('not yet')}>Not yet</button>
+      </div>
+    </section>
+  );
+}
+
+function CartPanel({ cart, busy, expanded, error, send, collapse }: {
+  cart: GenieCart | null; busy: boolean; expanded: boolean; error: string | null; send: (message: string) => void; collapse: () => void;
+}) {
+  return (
+    <aside className={`genie-cart ${expanded ? 'cart-expanded' : ''}`} id="genie-cart" aria-label="Your cart">
+      <header>
+        <div className="cart-heading"><h2>Your cart</h2>
+          <button type="button" className="secondary cart-close" onClick={collapse}>Close</button>
+        </div>
+        {cart?.eta_minutes !== null && cart?.eta_minutes !== undefined && <p>Estimated delivery in {cart.eta_minutes} min</p>}
+      </header>
+      {cart?.restaurant && <p className="cart-restaurant">{cart.restaurant.name}</p>}
+      {error && <p className="genie-note" role="alert">{error}</p>}
+      {cart?.items.length ? (
+        <ul className="cart-lines">
+          {cart.items.map(({ dish, quantity, line_total_paise }) => (
+            <li key={dish.id}>
+              <div>
+                <strong>{dish.name}</strong>
+                <span className="cart-diet">{dishDiet[dish.veg_type]}</span>
+              </div>
+              <div className="cart-line-bottom">
+                <div className="cart-stepper" aria-label={`Quantity for ${dish.name}`}>
+                  <button type="button" aria-label={`Decrease ${dish.name} quantity`} disabled={busy}
+                    onClick={() => send(`Set ${dish.name} quantity to ${quantity - 1}`)}>−</button>
+                  <span>{quantity}</span>
+                  <button type="button" aria-label={`Increase ${dish.name} quantity`} disabled={busy || quantity >= 50}
+                    onClick={() => send(`Set ${dish.name} quantity to ${quantity + 1}`)}>+</button>
+                </div>
+                <span>{formatPaise(line_total_paise)}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="cart-empty">{cart ? 'Ask Genie to add a dish to get started.' : error ? 'Cart will refresh after your next message.' : 'Loading your cart…'}</p>}
+      {cart?.issues.map((issue) => <p className="genie-note" key={`${issue.code}-${issue.dish_id ?? ''}`}>{issue.message}</p>)}
+      <div className="cart-total"><span>Total</span><strong>{formatPaise(cart?.total_paise ?? 0)}</strong></div>
+      <button type="button" className="primary" disabled={busy || !cart?.items.length} onClick={() => send('Review my cart')}>Review order</button>
+    </aside>
+  );
+}
+
+export function Genie({ profile, active }: { profile: ProfileView; active: boolean }) {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [draft, setDraft] = useState('');
+  const [cart, setCart] = useState<GenieCart | null>(null);
+  const [cartError, setCartError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<GeniePreview | null>(null);
+  const [cartExpanded, setCartExpanded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const stream = useRef<AbortController | null>(null);
+  const cartRefresh = useRef<AbortController | null>(null);
+  const nextTurn = useRef(0);
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const profileKey = JSON.stringify(profile);
+
+  useEffect(() => () => {
+    stream.current?.abort();
+    cartRefresh.current?.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    cartRefresh.current = controller;
+    fetch('/api/genie/cart', { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Could not load your cart.');
+        const updated = await response.json() as GenieCart;
+        if (!controller.signal.aborted) {
+          setCart(updated);
+          setCartError(null);
+          setPreview((existing) => existing?.cart_version === updated.version && !updated.issues.length ? existing : null);
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setCartError('Could not load your cart.'); });
+    return () => controller.abort();
+  }, [active, profileKey]);
+
+  useEffect(() => {
+    const thread = scrollArea.current;
+    if (!thread) return;
+    const showLatest = () => { thread.scrollTop = thread.scrollHeight; };
+    showLatest();
+    if (!preview) return;
+    const observer = new ResizeObserver(showLatest);
+    observer.observe(thread);
+    return () => observer.disconnect();
+  }, [turns, preview]);
+
+  async function send(message: string) {
+    const text = message.trim();
+    if (!text || stream.current) return;
+    const controller = new AbortController();
+    stream.current = controller;
+    cartRefresh.current?.abort();
+    const id = ++nextTurn.current;
+    const approvalId = preview?.approval_id;
+    setDraft('');
+    setBusy(true);
+    setTurns((items) => [...items, { id, user: text, assistant: '', tools: [] }]);
+    const update = (apply: (turn: Turn) => Turn) =>
+      setTurns((items) => items.map((turn) => turn.id === id ? apply(turn) : turn));
+
+    try {
+      const response = await fetch('/api/genie/chat', {
+        method: 'POST', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+        body: JSON.stringify({ text, ...(approvalId ? { approval_id: approvalId } : {}) }),
+      });
+      if (!response.ok || !response.body || !response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
+        const rejection = await response.json().catch(() => null);
+        throw new Error(rejection?.error?.message ?? 'Could not reach Genie. Try again.');
+      }
+      await readStream(response.body, (event) => {
+        if (event.type === 'delta') update((turn) => ({ ...turn, assistant: turn.assistant + event.text }));
+        if (event.type === 'tool') update((turn) => ({
+          ...turn, tools: event.status === 'running' ? [...turn.tools, event] : turn.tools.map((tool) => tool.id === event.id ? event : tool),
+        }));
+        if (event.type === 'cart') { setCart(event.cart); setCartError(null); }
+        if (event.type === 'preview') setPreview(event.preview);
+        if (event.type === 'suggestions') update((turn) => ({ ...turn, suggestions: event.suggestions }));
+        if (event.type === 'order') update((turn) => ({ ...turn, order: event.order }));
+        if (event.type === 'error') update((turn) => ({ ...turn, error: event.message }));
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setPreview(null);
+        update((turn) => ({ ...turn, error: error instanceof Error ? error.message : 'Could not reach Genie.' }));
+      }
+    } finally {
+      if (stream.current === controller) { stream.current = null; setBusy(false); }
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void send(draft);
+  }
+
+  function composerKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void send(draft);
+    }
+  }
+
+  const itemCount = cart?.items.reduce((sum, { quantity }) => sum + quantity, 0) ?? 0;
+  return (
+    <main className="genie-layout" hidden={!active}>
+      <section className="genie-chat" aria-label="Chat with Genie">
+        <header className="genie-header">
+          <div>
+            <h1>Chat with Genie</h1>
+            <p>{profile.city} <span aria-hidden="true">·</span> {dietLabels[profile.diet]}
+              {profile.allergens.length ? ` · Avoids ${profile.allergens.map(allergenName).join(', ')}` : ''}</p>
+          </div>
+          <button type="button" className="secondary cart-toggle" aria-controls="genie-cart" aria-expanded={cartExpanded}
+            onClick={() => setCartExpanded(!cartExpanded)}>Cart{itemCount > 0 ? ` (${itemCount})` : ''}</button>
+        </header>
+        <div className="genie-thread" ref={scrollArea} role="log" aria-label="Conversation" aria-busy={busy}>
+          {!turns.length && (
+            <div className="genie-welcome">
+              <h2>What are you craving?</h2>
+              <p>Tell me what sounds good and when you need it.</p>
+              <div className="genie-prompts">{prompts.map((prompt) =>
+                <button key={prompt} type="button" onClick={() => void send(prompt)} disabled={busy}>{prompt}<span aria-hidden="true"> ↗</span></button>,
+              )}</div>
+            </div>
+          )}
+          {turns.map((turn) => (
+            <article className="genie-turn" key={turn.id}>
+              <p className="genie-user"><span className="sr-only">You: </span>{turn.user}</p>
+              {turn.tools.length > 0 && (
+                <details className="tool-trace" open>
+                  <summary>{turn.tools.length} tool {turn.tools.length === 1 ? 'call' : 'calls'}</summary>
+                  <ul>{turn.tools.map((tool) => <li key={tool.id} title={tool.name}><span>{toolNames[tool.name]}</span>
+                    <span className={`tool-status tool-${tool.status}`}>{tool.status === 'running' ? 'Running' : tool.status === 'done' ? 'Done' : 'Blocked'}</span>
+                  </li>)}</ul>
+                </details>
+              )}
+              {turn.assistant && <p className="genie-answer"><span className="sr-only">Genie: </span>{turn.assistant}</p>}
+              {turn.error && <p className="genie-note" role="alert">{turn.error}</p>}
+              {turn.suggestions && <div className="dish-options">{turn.suggestions.map((dish, index) => (
+                <div className="dish-option" key={dish.dish_id}>
+                  <div><strong>{dish.name}</strong><p>{dish.restaurant}</p>
+                    <p>{dishDiet[dish.veg_type]}{dish.eta_minutes !== null ? ` · ${dish.eta_minutes} min` : ''}</p>
+                    <p>{dish.allergens.length ? `Contains ${dish.allergens.map(allergenName).join(', ')}` : 'No allergens listed'}</p>
+                  </div>
+                  <div><strong>{formatPaise(dish.price_paise)}</strong>
+                    {turn.id === turns.at(-1)?.id && <button type="button" className="secondary" disabled={busy} onClick={() => void send(`Add option ${index + 1}`)}>Add</button>}
+                  </div>
+                </div>
+              ))}</div>}
+              {turn.order && <div className="genie-order">
+                <strong>{turn.order.status.toLowerCase().replaceAll('_', ' ')}</strong>
+                <span>{turn.order.restaurant.name} · {formatPaise(turn.order.total_paise)}</span>
+                <span className="order-id">Order {turn.order.id}</span>
+              </div>}
+            </article>
+          ))}
+          {preview && <Preview preview={preview} busy={busy} send={(text) => void send(text)} />}
+          {busy && <p className="genie-thinking" role="status">Genie is working…</p>}
+        </div>
+        <form className="genie-composer" onSubmit={submit}>
+          <label className="sr-only" htmlFor="genie-message">Message Genie</label>
+          <textarea id="genie-message" placeholder="Message Genie…" value={draft} onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={composerKey} rows={2} maxLength={1_000} />
+          <button className="primary" type="submit" disabled={busy || !draft.trim()}>Send</button>
+        </form>
+      </section>
+      <CartPanel cart={cart} busy={busy} expanded={cartExpanded} error={cartError} collapse={() => setCartExpanded(false)}
+        send={(text) => { setCartExpanded(false); void send(text); }} />
+    </main>
+  );
+}

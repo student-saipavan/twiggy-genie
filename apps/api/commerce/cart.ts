@@ -109,10 +109,26 @@ async function loadCart(db: Prisma.TransactionClient, session: AccountSession) {
 }
 
 export async function viewCart(db: PrismaClient, session: AccountSession) {
-  return db.$transaction(async (tx) => {
-    const current = await loadCart(tx, session);
-    return cartSnapshot(current.session, current.cart?.items ?? [], currentConstraints(current.cart), current.cart?.version ?? 0).view;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  return db.$transaction(async (tx) => (await readCartSnapshot(tx, session)).view,
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+export async function readCartSnapshot(db: Prisma.TransactionClient, session: AccountSession) {
+  const current = await loadCart(db, session);
+  const { cart } = current;
+  return {
+    ...cartSnapshot(current.session, cart?.items ?? [], currentConstraints(cart), cart?.version ?? 0),
+    profile: current.session.user.profile,
+  };
+}
+
+export async function clearCheckedOutCart(db: Prisma.TransactionClient, userId: string, version: number) {
+  const changed = await db.cart.updateMany({
+    where: { userId, version },
+    data: { ...openConstraints, version: { increment: 1 } },
+  });
+  if (changed.count !== 1) throw changedCart();
+  await db.cartItem.deleteMany({ where: { cartUserId: userId } });
 }
 
 function changedCart() {

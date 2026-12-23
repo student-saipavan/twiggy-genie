@@ -4,11 +4,11 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { createApp } from '../../apps/api/app.js';
 import { PrismaClient } from '../../src/generated/prisma/client.js';
 
-export async function withServer() {
+export async function withServer(config?: Parameters<typeof createApp>[1]) {
   const connectionString = process.env.TEST_DATABASE_URL;
   if (!connectionString) throw new Error('Set TEST_DATABASE_URL to a migrated test PostgreSQL database.');
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
-  const server = createApp(db).listen(0, '127.0.0.1');
+  const server = createApp(db, config).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
   assert(address && typeof address !== 'string');

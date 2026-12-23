@@ -26,13 +26,15 @@ enum SessionKind {
 }
 
 model User {
-  id           String        @id @default(uuid()) @db.Uuid
-  email        String?       @unique
-  passwordHash String?       @map("password_hash")
-  createdAt    DateTime      @default(now()) @map("created_at")
-  profile      Profile?
-  sessions     AuthSession[]
-  cart         Cart?
+  id                 String              @id @default(uuid()) @db.Uuid
+  email              String?             @unique
+  passwordHash       String?             @map("password_hash")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  profile            Profile?
+  sessions           AuthSession[]
+  cart               Cart?
+  orderConfirmations OrderConfirmation[]
+  orders             Order[]
 
   @@index([email, createdAt])
   @@map("users")
@@ -123,4 +125,30 @@ model CartItem {
   @@id([cartUserId, dishId])
   @@index([dishId])
   @@map("cart_items")
+}
+
+model OrderConfirmation {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cartVersion    Int      @map("cart_version")
+  quote          Json
+  secondApproval Boolean  @default(false) @map("second_approval")
+  expiresAt      DateTime @map("expires_at")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("order_confirmations")
+}
+
+model Order {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  receipt     Json
+  placedAt    DateTime  @default(now()) @map("placed_at")
+  cancelledAt DateTime? @map("cancelled_at")
+
+  @@index([userId])
+  @@map("orders")
 }

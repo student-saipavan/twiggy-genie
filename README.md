@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a food ordering project for India AI Open. It includes the seeded PostgreSQL catalogue, accounts, evaluator tokens, restaurant search, menus, and cart operations. Checkout and MCP are the next milestones.
+Twiggy Genie is a food ordering project for India AI Open. The commerce API includes a seeded PostgreSQL catalogue, accounts, evaluator tokens, restaurant search, menus, carts, and simulated orders. MCP is the next milestone.
 
 ## Run locally
 
@@ -20,7 +20,7 @@ The seed command downloads the official archive, checks its structure and origin
 
 See [dataset notes](docs/dataset.md) for fields, availability, and expected eval outcomes.
 
-See the [Commerce API guide](docs/commerce-api.md) for authenticated search, ETA, and cart examples.
+See the [Commerce API guide](docs/commerce-api.md) for authenticated search, ETA, cart, checkout, and tracking examples.
 
 ## Accounts and profiles
 
@@ -46,10 +46,12 @@ $evalSession = Invoke-RestMethod -Method Post -Uri 'http://localhost:3001/api/ev
 Invoke-RestMethod -Uri 'http://localhost:3001/api/profile' -Headers @{ Authorization = "Bearer $($evalSession.token)" }
 ```
 
-Account endpoints reject bodies over 8 KB and rate-limit repeated signup, login, and eval token requests. Limits are per API process. Run `npm run db:prune-accounts` periodically to remove expired sessions and eval users older than seven days. It preserves registered accounts.
+Account endpoints reject bodies over 8 KB and rate-limit repeated signup, login, and eval token requests. Limits are per API process. Run `npm run db:prune-accounts` periodically to remove expired sessions, expired order confirmations, and eval users older than seven days. It preserves registered accounts.
 
-## Account checks
+## API checks
 
 Set `TEST_DATABASE_URL` to a separate, migrated PostgreSQL database and run `npm run test:accounts`. The suite verifies signup, logout, login, profile isolation, all four evaluation diets, fresh tokens for repeated requests, expired-token rejection, and eval request limits. Run `npm run typecheck` and `npm run build:web` to check the API and web app.
 
 Seed that test database with the official catalogue before running `npm run test:commerce`. It exercises combined filters, delivery pins, cart limits, unsafe dish rejection, and competing edits through the live HTTP routes.
+
+Run `npm run test:orders` against the same seeded test database. It verifies confirmation ownership, expiry and reuse, checkout revalidation, the second approval above ₹2,000, competing placement requests, all tracking stages, and cancellation.

@@ -8,6 +8,10 @@ Run the API and seed the database using the [README](../README.md). Every route 
 | `GET /api/restaurants/:id/menu` | Restaurant information and matching dishes with price, diet, known allergens, spice level, and ETA. |
 | `GET /api/cart` | The authenticated user's cart, current revision, total in paise, ETA, saved request constraints, and any issues. |
 | `POST /api/cart/items` | Applies one cart operation and returns the resulting cart. |
+| `POST /api/orders/preview` | Previews the current cart and issues an expiring confirmation ID. |
+| `POST /api/orders` | Accepts a confirmation ID and returns a placed order or a second approval request. |
+| `GET /api/orders/:id` | Tracks one of the authenticated user's orders. |
+| `POST /api/orders/:id/cancel` | Cancels one of the authenticated user's orders before preparation starts. |
 
 ## Filter search and menus
 
@@ -46,12 +50,32 @@ Send `operation` and the fields below as JSON to `POST /api/cart/items`. Omit `o
 | `set_constraints` | `constraints` | Explicitly updates request constraints after a user correction. |
 | `start_new` | Optional `constraints` | Clears the cart and starts a new request. |
 
-`constraints` can contain `max_total_paise`, `max_eta_minutes`, `diet`, and `exclude_allergens` (an array). Add, quantity, and swap operations keep omitted limits and can only tighten existing ones. To change a limit after a user correction, send `set_constraints` with the new value or `null` to clear that request limit. An empty `exclude_allergens` array clears extra request allergies; saved profile allergies still apply. Checkout and order placement will recheck these rules in the next milestone.
+`constraints` can contain `max_total_paise`, `max_eta_minutes`, `diet`, and `exclude_allergens` (an array). Add, quantity, and swap operations keep omitted limits and can only tighten existing ones. To change a limit after a user correction, send `set_constraints` with the new value or `null` to clear that request limit. An empty `exclude_allergens` array clears extra request allergies. Saved profile allergies still apply at preview and placement.
 
-One cart holds dishes from one restaurant. The API rejects closed restaurants, cross-city dishes, diet and allergen conflicts, and totals or ETAs above the request limit. A rejected edit leaves the old items and revision intact. If a profile change makes an existing item unsafe, the cart lists the issue and still lets the user remove items. Cart totals are the sum of item prices and quantities, with no fees in this milestone.
+One cart holds dishes from one restaurant. The API rejects closed restaurants, cross-city dishes, diet and allergen conflicts, and totals or ETAs above the request limit. A rejected edit leaves the old items and revision intact. If a profile change makes an existing item unsafe, the cart lists the issue and still lets the user remove items. Cart totals are the sum of item prices and quantities.
 
 ```powershell
 $cart = Invoke-RestMethod "$api/cart" -Headers $headers
 $edit = @{ dish_id = 'D0084'; expected_version = $cart.version; constraints = @{ max_total_paise = 30000; max_eta_minutes = 40 } } | ConvertTo-Json
 Invoke-RestMethod "$api/cart/items" -Method Post -Headers $headers -ContentType 'application/json' -Body $edit
 ```
+
+## Preview and place an order
+
+Send `{}` or `{"expected_version":1}` to `POST /api/orders/preview`. Show the returned restaurant, items, quantities, total in paise, ETA, and delivery details to the user. The confirmation ID is valid for five minutes and is tied to the signed-in user, cart revision, and checkout details.
+
+After the user approves the preview, send `{"confirmation_id":"<id>"}` to `POST /api/orders`.
+
+| Result | Meaning |
+| --- | --- |
+| `201`, `outcome: "placed"` | The transaction created one order, consumed the confirmation, and cleared the cart and its request constraints. The response includes `order.id`. |
+| `200`, `outcome: "second_confirmation_required"` | The total exceeds ₹2,000. Show the quoted amount again and wait for a separate approval. Submit the replacement ID to the same endpoint. The replacement keeps the original expiration time. |
+| `409`, `CONFIRMATION_INVALID`, `CONFIRMATION_EXPIRED`, or `CONFIRMATION_STALE` | Get a fresh preview and ask for approval again. An ID from another account is treated as invalid. |
+
+The API checks the current profile, restaurant, dishes, request budget, and ETA again at placement. If a restriction fails, the API returns the specific rule violation and keeps the cart. The order stores the approved receipt so tracking shows the same prices, quantities, delivery information, and ETA even if the catalogue changes later.
+
+## Track and cancel
+
+`GET /api/orders/:id` returns the current `status`, a timestamped `history`, and `can_cancel`. The simulator starts at `PLACED`, advances to `ACCEPTED` at 5 seconds and `PREPARING` at 10 seconds, then reaches `OUT_FOR_DELIVERY` and `DELIVERED`. After preparation starts, each prep and travel minute takes one simulation second, with a five-second minimum per phase. Without a delivery pin or eval anchor, tracking uses a 20-second simulated travel phase and the quoted ETA stays null. Progress is calculated from the stored placement time when queried, including after an API restart.
+
+Send `{}` to `POST /api/orders/:id/cancel` while the order is `PLACED` or `ACCEPTED`. A successful cancellation freezes tracking at `CANCELLED` and repeat requests return the same order. Once preparation starts the API returns `ORDER_NOT_CANCELLABLE`. Both routes return `ORDER_NOT_FOUND` for an order outside the caller's account.

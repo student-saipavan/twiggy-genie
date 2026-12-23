@@ -28,9 +28,12 @@ function send<T>(path: string, method: 'POST' | 'PATCH', data: object) {
 
 function readProfile(form: FormData) {
   const extras = String(form.get('extra-allergens') ?? '').split(',').map((value) => value.trim()).filter(Boolean);
+  const lat = String(form.get('delivery-lat') ?? '');
+  const lng = String(form.get('delivery-lng') ?? '');
   return {
     address: String(form.get('address') ?? ''), city: String(form.get('city') ?? ''), diet: String(form.get('diet') ?? ''),
     budget: Number(form.get('budget')), allergens: [...form.getAll('allergen').map(String), ...extras],
+    delivery_location: lat || lng ? { lat: lat ? Number(lat) : null, lng: lng ? Number(lng) : null } : null,
   };
 }
 
@@ -59,6 +62,20 @@ function ProfileFields({ profile }: { profile?: ProfileView }) {
           </select>
         </label>
       </div>
+      <details className="delivery-pin" open={profile?.delivery_location !== undefined}>
+        <summary>Delivery pin for ETA (optional)</summary>
+        <p className="field-hint">Enter both coordinates for your delivery address, or leave both blank.</p>
+        <div className="field-grid">
+          <label className="field">
+            Latitude
+            <input name="delivery-lat" type="number" step="any" min={-90} max={90} defaultValue={profile?.delivery_location?.lat ?? ''} />
+          </label>
+          <label className="field">
+            Longitude
+            <input name="delivery-lng" type="number" step="any" min={-180} max={180} defaultValue={profile?.delivery_location?.lng ?? ''} />
+          </label>
+        </div>
+      </details>
       <label className="field budget-field">
         Default budget (₹)
         <input name="budget" type="number" inputMode="numeric" min={1} max={100_000} step={1} defaultValue={profile?.budget ?? 500} required />

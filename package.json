@@ -16,6 +16,7 @@
     "start:web": "next start apps/web",
     "build:web": "next build apps/web",
     "test:accounts": "tsx --test tests/accounts.test.ts",
+    "test:commerce": "tsx --test tests/commerce.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

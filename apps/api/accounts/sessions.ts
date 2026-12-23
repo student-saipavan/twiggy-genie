@@ -11,17 +11,19 @@ const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 export const accountSelect = {
   id: true,
   email: true,
-  profile: { select: { address: true, city: true, diet: true, allergens: true, budget: true } },
+  profile: { select: { address: true, city: true, diet: true, allergens: true, budget: true, deliveryLat: true, deliveryLng: true } },
 } satisfies Prisma.UserSelect;
 
 type AccountRow = Prisma.UserGetPayload<{ select: typeof accountSelect }>;
+export type AccountSession = { kind: SessionKind; user: AccountView };
 
 export function accountView(user: AccountRow): AccountView {
   const { profile } = user;
   const city = cities.find((name) => name === profile?.city);
   if (!profile || !city) throw new Error('Account is missing a valid profile.');
-  const { address, diet, allergens, budget } = profile;
-  return { id: user.id, email: user.email, profile: { address, city, diet, allergens, budget } };
+  const { address, diet, allergens, budget, deliveryLat, deliveryLng } = profile;
+  const location = deliveryLat !== null && deliveryLng !== null ? { delivery_location: { lat: deliveryLat, lng: deliveryLng } } : {};
+  return { id: user.id, email: user.email, profile: { address, city, diet, allergens, budget, ...location } };
 }
 
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -39,7 +41,7 @@ function fromCookie(request: Request) {
   return entry?.slice(sessionCookie.length + 1);
 }
 
-async function lookupSession(db: PrismaClient, token?: string, kind?: SessionKind) {
+async function lookupSession(db: PrismaClient, token?: string, kind?: SessionKind): Promise<AccountSession | null> {
   if (!token || !tokenPattern.test(token)) return null;
 
   const session = await db.authSession.findUnique({

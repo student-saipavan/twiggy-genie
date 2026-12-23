@@ -17,12 +17,15 @@ export const allergenLabels = {
   tree_nut: 'Tree nuts',
 } as const;
 
+export type Coordinates = { lat: number; lng: number };
+
 export type ProfileView = {
   address: string | null;
   city: (typeof cities)[number];
   diet: keyof typeof dietLabels;
   allergens: string[];
   budget: number;
+  delivery_location?: Coordinates;
 };
 
 export type AccountView = { id: string; email: string | null; profile: ProfileView };

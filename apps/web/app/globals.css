@@ -17,7 +17,7 @@ body { margin: 0; color: var(--text); background: var(--background); line-height
 button, input, select, textarea { font: inherit; }
 button { min-height: 44px; cursor: pointer; }
 button:disabled { cursor: wait; opacity: .64; }
-:where(button, input, select, textarea):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+:where(button, input, select, textarea, summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
 .shell { max-width: 65rem; margin-inline: auto; padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 3rem; }
 .masthead { min-height: 3rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
@@ -35,6 +35,8 @@ form { display: grid; gap: 1rem; }
 .field textarea { resize: vertical; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .field-hint { color: var(--quiet); font-size: .9rem; font-weight: 400; }
+.delivery-pin summary { width: fit-content; padding-block: .55rem; cursor: pointer; font-weight: 600; }
+.delivery-pin p { margin: .15rem 0 .6rem; }
 .budget-field { max-width: 13rem; }
 .allergens { border: 0; margin: 0; padding: 0; min-width: 0; }
 .allergens legend { padding: 0; font-weight: 600; margin-bottom: .25rem; }

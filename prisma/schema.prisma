@@ -32,19 +32,22 @@ model User {
   createdAt    DateTime      @default(now()) @map("created_at")
   profile      Profile?
   sessions     AuthSession[]
+  cart         Cart?
 
   @@index([email, createdAt])
   @@map("users")
 }
 
 model Profile {
-  userId    String   @id @map("user_id") @db.Uuid
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  address   String?
-  city      String
-  diet      Diet
-  allergens String[] @default([])
-  budget    Int
+  userId      String   @id @map("user_id") @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  address     String?
+  city        String
+  diet        Diet
+  allergens   String[] @default([])
+  budget      Int
+  deliveryLat Float?   @map("delivery_lat")
+  deliveryLng Float?   @map("delivery_lng")
 
   @@map("profiles")
 }
@@ -91,7 +94,33 @@ model Dish {
   price        Int
   prepMinutes  Int        @map("prep_minutes")
   rating       Float
+  cartItems    CartItem[]
 
   @@index([restaurantId])
   @@map("dishes")
+}
+
+model Cart {
+  userId         String     @id @map("user_id") @db.Uuid
+  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version        Int        @default(0)
+  maxTotalPaise  Int?       @map("max_total_paise")
+  maxEtaMinutes  Int?       @map("max_eta_minutes")
+  requestedDiet  Diet?      @map("requested_diet")
+  allergens      String[]   @default([])
+  items          CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  cartUserId String @map("cart_user_id") @db.Uuid
+  cart       Cart   @relation(fields: [cartUserId], references: [userId], onDelete: Cascade)
+  dishId     String @map("dish_id")
+  dish       Dish   @relation(fields: [dishId], references: [id])
+  quantity   Int
+
+  @@id([cartUserId, dishId])
+  @@index([dishId])
+  @@map("cart_items")
 }

@@ -23,15 +23,22 @@ const allergenInput = z.string().trim().min(1).max(40)
   .transform((value) => value.normalize('NFKC').toLowerCase().replace(/[\s-]+/g, '_'))
   .pipe(z.string().max(40).regex(/^[\p{L}\p{N}]+(?:_[\p{L}\p{N}]+)*$/u, 'Enter an allergen name.'));
 
+export const allergenList = z.array(allergenInput).max(20).transform(normalizeAllergens).pipe(z.array(z.string()).max(20));
+export const dietInput = z.enum(['veg', 'jain', 'eggetarian', 'nonveg']);
+
 const evalFields = {
   city: z.string().trim().toLowerCase().transform((city) => cityNames.get(city) ?? city)
     .pipe(z.enum(cities, { error: `Choose one of ${cities.join(', ')}.` })),
-  diet: z.enum(['veg', 'jain', 'eggetarian', 'nonveg']),
-  allergens: z.array(allergenInput).max(20).transform(normalizeAllergens).pipe(z.array(z.string()).max(20)),
+  diet: dietInput,
+  allergens: allergenList,
   budget: z.int().min(1).max(100_000),
 };
 
-const profileSchema = z.strictObject({ ...evalFields, address: z.string().trim().min(4).max(300) });
+const profileSchema = z.strictObject({
+  ...evalFields,
+  address: z.string().trim().min(4).max(300),
+  delivery_location: z.strictObject({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).nullish(),
+});
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 
 export const evalProfileSchema = z.strictObject(evalFields);

@@ -1,6 +1,7 @@
 import express from 'express';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { accountRoutes } from './accounts/routes.js';
+import { commerceRoutes } from './commerce/routes.js';
 
 type AppConfig = { secureCookies?: boolean; webOrigins?: readonly string[]; trustProxyHops?: number };
 
@@ -11,5 +12,6 @@ export function createApp(db: PrismaClient, config: AppConfig = {}) {
   if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
   app.get('/health', (_request, response) => response.json({ status: 'ok' }));
   app.use('/api', accountRoutes(db, { secureCookies, webOrigins }));
+  app.use('/api', commerceRoutes(db, webOrigins));
   return app;
 }

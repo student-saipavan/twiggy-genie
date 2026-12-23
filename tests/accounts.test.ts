@@ -1,43 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { test } from 'node:test';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { createApp } from '../apps/api/app.js';
-import { PrismaClient } from '../src/generated/prisma/client.js';
 import type { AccountView } from '../src/profile-options.js';
-
-const connectionString = process.env.TEST_DATABASE_URL;
-if (!connectionString) throw new Error('Set TEST_DATABASE_URL to a migrated test PostgreSQL database.');
+import { expectError, post, withServer } from './support/api.js';
 
 type AccountResponse = { user: AccountView };
-type ErrorBody = { error: { code: string } };
-
-async function withServer() {
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
-  const server = createApp(db).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert(address && typeof address !== 'string');
-  const baseUrl = `http://127.0.0.1:${address.port}/api`;
-
-  return {
-    db, baseUrl,
-    close: async () => {
-      try {
-        await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-      } finally {
-        await db.$disconnect();
-      }
-    },
-  };
-}
-
-function post(baseUrl: string, path: string, data: object, headers?: Record<string, string>) {
-  return fetch(`${baseUrl}${path}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(data),
-  });
-}
 
 function getCookie(response: Response) {
   const cookie = response.headers.get('set-cookie');
@@ -45,11 +12,6 @@ function getCookie(response: Response) {
   assert.match(cookie, /HttpOnly/i);
   assert.match(cookie, /SameSite=Lax/i);
   return cookie.split(';')[0];
-}
-
-async function expectError(response: Response, status: number, code: string) {
-  assert.equal(response.status, status);
-  assert.equal(((await response.json()) as ErrorBody).error.code, code);
 }
 
 test('browser accounts can sign up, edit only their own profile, sign out, and sign back in', async (t) => {

@@ -5,7 +5,7 @@ import { cities, type AccountView } from '../../../src/profile-options.js';
 
 export const sessionCookie = 'twiggy_session';
 export const webSessionMs = 7 * 24 * 60 * 60 * 1000;
-const evalSessionMs = 6 * 60 * 60 * 1000;
+const bearerSessionMs = 6 * 60 * 60 * 1000;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 
 export const accountSelect = {
@@ -32,7 +32,7 @@ export function makeSession(kind: SessionKind, now = Date.now()) {
   const token = randomBytes(32).toString('base64url');
   return {
     token,
-    data: { tokenHash: tokenHash(token), kind, expiresAt: new Date(now + (kind === 'web' ? webSessionMs : evalSessionMs)) },
+    data: { tokenHash: tokenHash(token), kind, expiresAt: new Date(now + (kind === 'web' ? webSessionMs : bearerSessionMs)) },
   };
 }
 
@@ -57,10 +57,14 @@ export function resolveBearerSession(db: PrismaClient, authorization?: string) {
   return lookupSession(db, token);
 }
 
-export function resolveAccountSession(db: PrismaClient, request: Request) {
-  return request.headers.authorization === undefined
-    ? lookupSession(db, fromCookie(request), 'web')
-    : resolveBearerSession(db, request.headers.authorization);
+export function resolveBrowserSession(db: PrismaClient, request: Request) {
+  return lookupSession(db, fromCookie(request), 'web');
+}
+
+export async function resolveAccountSession(db: PrismaClient, request: Request) {
+  if (request.headers.authorization === undefined) return resolveBrowserSession(db, request);
+  const session = await resolveBearerSession(db, request.headers.authorization);
+  return session?.kind === 'mcp' ? null : session;
 }
 
 export async function revokeBrowserSession(db: PrismaClient, request: Request) {

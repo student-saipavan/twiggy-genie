@@ -4,7 +4,7 @@ import { Prisma, type PrismaClient } from '../../../src/generated/prisma/client.
 import { accepted, ApiError, apiErrors, authenticated, jsonBody, noStore, requireJson, requireOrigin, sendError } from '../http.js';
 import { hashPassword, verifyPassword } from './passwords.js';
 import {
-  accountSelect, accountView, makeSession, revokeBrowserSession, sessionCookie, webSessionMs,
+  accountSelect, accountView, makeSession, resolveBrowserSession, revokeBrowserSession, sessionCookie, webSessionMs,
 } from './sessions.js';
 import { evalProfileSchema, loginSchema, signupSchema, updateProfileSchema } from './validation.js';
 
@@ -25,6 +25,7 @@ export function accountRoutes(db: PrismaClient, config: { secureCookies: boolean
   const accountRequestLimit = requestLimit(15 * 60 * 1000, 20);
   const loginRequestLimit = requestLimit(15 * 60 * 1000, 40);
   const evalRequestLimit = requestLimit(10 * 60 * 1000, 120);
+  const mcpTokenRequestLimit = requestLimit(15 * 60 * 1000, 20);
 
   router.use(['/auth', '/profile', '/eval'], noStore);
 
@@ -69,6 +70,14 @@ export function accountRoutes(db: PrismaClient, config: { secureCookies: boolean
     await revokeBrowserSession(db, request);
     response.clearCookie(sessionCookie, cookieOptions);
     response.status(204).end();
+  });
+
+  router.post('/auth/mcp-token', mcpTokenRequestLimit, checkOrigin, requireJson, jsonBody, async (request, response) => {
+    const account = await resolveBrowserSession(db, request);
+    if (!account) throw new ApiError(401, 'AUTH_REQUIRED', 'Sign in to create an MCP token.');
+    const session = makeSession('mcp');
+    await db.authSession.create({ data: { ...session.data, userId: account.user.id } });
+    response.json({ token: session.token, expires_at: session.data.expiresAt.toISOString() });
   });
 
   router.get('/profile', async (request, response) => {

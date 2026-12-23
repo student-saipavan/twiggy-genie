@@ -88,7 +88,7 @@ function cartSnapshot(session: AccountSession, lines: CartLine[], constraints: C
       version,
       restaurant: restaurant ? restaurantView(restaurant, travel) : null,
       items: lines.map(({ dish, quantity }) => ({ dish: dishView(dish, travel), quantity, line_total_paise: dish.price * quantity * 100 })),
-      currency: 'INR',
+      currency: 'INR' as const,
       total_paise: total,
       eta_minutes: eta,
       eta_source: location?.source ?? null,

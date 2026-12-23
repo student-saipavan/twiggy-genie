@@ -18,9 +18,12 @@
     "test:accounts": "tsx --test tests/accounts.test.ts",
     "test:commerce": "tsx --test tests/commerce.test.ts",
     "test:orders": "tsx --test tests/orders.test.ts",
+    "test:mcp": "tsx --test tests/mcp.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@prisma/adapter-pg": "^7.0.0",
     "@prisma/client": "^7.0.0",
     "adm-zip": "^0.6.1",

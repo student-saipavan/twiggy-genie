@@ -23,6 +23,7 @@ enum Diet {
 enum SessionKind {
   web
   eval
+  mcp
 }
 
 model User {

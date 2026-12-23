@@ -19,7 +19,7 @@ export function orderView(order: Order, now: Date) {
   const elapsedMs = Math.max(0, (order.cancelledAt ?? now).getTime() - placedMs);
   const reached = schedule.filter(({ afterMs }) => afterMs <= elapsedMs);
   const history = reached.map(({ status, afterMs }) => ({ status, at: new Date(placedMs + afterMs).toISOString() }));
-  const status = order.cancelledAt ? 'CANCELLED' : reached[reached.length - 1].status;
+  const status = order.cancelledAt ? 'CANCELLED' as const : reached[reached.length - 1].status;
 
   return {
     id: order.id,

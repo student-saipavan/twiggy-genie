@@ -10,7 +10,7 @@ const paise = z.int().nonnegative();
 export const receiptSchema = z.object({
   restaurant: z.object({ id: z.string(), name: z.string() }),
   delivery_city: z.enum(cities),
-  delivery_address: z.string().nullable(),
+  delivery_address: z.string().describe('Street address from the delivery profile.').nullable(),
   items: z.array(z.object({
     dish_id: z.string(),
     name: z.string(),

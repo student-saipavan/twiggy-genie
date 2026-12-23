@@ -6,7 +6,7 @@ import { getMenu, searchRestaurants } from './catalogue.js';
 import { cartInput, menuInput, restaurantId, searchInput } from './inputs.js';
 import { cancelInput, cancelOrder, orderId, placeInput, placeOrder, previewInput, previewOrder, trackOrder, type OrderClock } from './orders.js';
 
-export function commerceRoutes(db: PrismaClient, webOrigins: readonly string[], orderClock: OrderClock = () => new Date()) {
+export function commerceRoutes(db: PrismaClient, webOrigins: readonly string[], orderClock: OrderClock) {
   const router = express.Router();
   const write = [requireOrigin(webOrigins), requireJson, jsonBody] as const;
   router.use(['/restaurants', '/cart', '/orders'], noStore);

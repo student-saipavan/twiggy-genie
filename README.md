@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a food ordering project for India AI Open. The commerce API includes a seeded PostgreSQL catalogue, accounts, evaluator tokens, restaurant search, menus, carts, and simulated orders. MCP is the next milestone.
+Twiggy Genie is a food ordering project for India AI Open. The commerce API includes a seeded PostgreSQL catalogue, accounts, evaluator tokens, restaurant search, menus, carts, and simulated orders. Its authenticated MCP server exposes the same commerce operations over Streamable HTTP.
 
 ## Run locally
 
@@ -22,6 +22,8 @@ See [dataset notes](docs/dataset.md) for fields, availability, and expected eval
 
 See the [Commerce API guide](docs/commerce-api.md) for authenticated search, ETA, cart, checkout, and tracking examples.
 
+See the [MCP guide](docs/mcp.md) for the tool schemas, authenticated client setup, and a reproducible MCP Inspector check.
+
 ## Accounts and profiles
 
 Twiggy uses a browser session for signup, login, profile editing, and logout. The active session determines which profile a request reads or edits. Supported diets are `veg`, `jain`, `eggetarian`, and `nonveg`. Budget amounts are whole rupees. The browser keeps its session in an HTTP-only cookie. Passwords use salted scrypt, and the database stores only a digest of each session token.
@@ -33,12 +35,13 @@ Twiggy uses a browser session for signup, login, profile editing, and logout. Th
 | `GET /api/profile` | Browser cookie or `Authorization: Bearer <token>` |
 | `PATCH /api/profile` | Authenticated request with one or more profile fields in JSON, including an optional `delivery_location` with `lat` and `lng` |
 | `POST /api/auth/logout` | Browser cookie and JSON `{}` |
+| `POST /api/auth/mcp-token` | Signed-in browser cookie and JSON `{}`. Returns a six-hour bearer token for `/mcp`. |
 
 The web app proxies `/api` to the local Express server. To use a different API origin, set `TWIGGY_API_ORIGIN` in `apps/web/.env.local` or the web build environment. Set `TWIGGY_WEB_ORIGIN` in the API environment when using a web origin other than the default local port 3000. In production, the API requires an HTTPS web origin and uses secure cookies. The API ignores forwarded client IPs by default. Set `TWIGGY_TRUST_PROXY_HOPS` only behind a verified fixed chain of proxies.
 
 ## Get an eval token
 
-`POST /api/eval/token` accepts `diet`, `allergens`, `city`, and `budget`. Every successful call creates a separate eval user and returns `{"token":"..."}`. Tokens expire after six hours. You can verify the token against `/api/profile` now. The same bearer session lookup will be used by the `/mcp` endpoint once the tools are implemented.
+`POST /api/eval/token` accepts `diet`, `allergens`, `city`, and `budget`. Every successful call creates a separate eval user and returns `{"token":"..."}`. Tokens expire after six hours. Send the token as `Authorization: Bearer <token>` to the commerce API or to `/mcp`.
 
 ```powershell
 $profile = @{ diet = 'veg'; allergens = @('peanuts'); city = 'Hyderabad'; budget = 500 } | ConvertTo-Json
@@ -55,3 +58,5 @@ Set `TEST_DATABASE_URL` to a separate, migrated PostgreSQL database and run `npm
 Seed that test database with the official catalogue before running `npm run test:commerce`. It exercises combined filters, delivery pins, cart limits, unsafe dish rejection, and competing edits through the live HTTP routes.
 
 Run `npm run test:orders` against the same seeded test database. It verifies confirmation ownership, expiry and reuse, checkout revalidation, the second approval above ₹2,000, competing placement requests, all tracking stages, and cancellation.
+
+Run `npm run test:mcp` to verify input and output schemas, bearer authentication, per-user isolation, and the checkout guardrails through the MCP transport.

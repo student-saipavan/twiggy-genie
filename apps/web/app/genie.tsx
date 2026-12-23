@@ -297,7 +297,11 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
                     <p>{dish.allergens.length ? `Contains ${dish.allergens.map(allergenName).join(', ')}` : 'No allergens listed'}</p>
                   </div>
                   <div><strong>{formatPaise(dish.price_paise)}</strong>
-                    {turn.id === turns.at(-1)?.id && <button type="button" className="secondary" disabled={busy} onClick={() => void send(`Add option ${index + 1}`)}>Add</button>}
+                    {turn.id === turns.at(-1)?.id && (
+                      <button type="button" className="secondary" disabled={busy}
+                        aria-label={`Add ${dish.name}, option ${index + 1}`}
+                        onClick={() => void send(`Add option ${index + 1}`)}>Add</button>
+                    )}
                   </div>
                 </div>
               ))}</div>}

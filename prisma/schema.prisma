@@ -13,6 +13,54 @@ enum VegType {
   nonveg
 }
 
+enum Diet {
+  veg
+  jain
+  eggetarian
+  nonveg
+}
+
+enum SessionKind {
+  web
+  eval
+}
+
+model User {
+  id           String        @id @default(uuid()) @db.Uuid
+  email        String?       @unique
+  passwordHash String?       @map("password_hash")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  profile      Profile?
+  sessions     AuthSession[]
+
+  @@index([email, createdAt])
+  @@map("users")
+}
+
+model Profile {
+  userId    String   @id @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  address   String?
+  city      String
+  diet      Diet
+  allergens String[] @default([])
+  budget    Int
+
+  @@map("profiles")
+}
+
+model AuthSession {
+  tokenHash String      @id @map("token_hash")
+  userId    String      @map("user_id") @db.Uuid
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      SessionKind
+  expiresAt DateTime    @map("expires_at")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
 model Restaurant {
   id          String  @id
   name        String

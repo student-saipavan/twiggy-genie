@@ -1,0 +1,69 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { Request } from 'express';
+import type { Prisma, PrismaClient, SessionKind } from '../../../src/generated/prisma/client.js';
+import { cities, type AccountView } from '../../../src/profile-options.js';
+
+export const sessionCookie = 'twiggy_session';
+export const webSessionMs = 7 * 24 * 60 * 60 * 1000;
+const evalSessionMs = 6 * 60 * 60 * 1000;
+const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
+
+export const accountSelect = {
+  id: true,
+  email: true,
+  profile: { select: { address: true, city: true, diet: true, allergens: true, budget: true } },
+} satisfies Prisma.UserSelect;
+
+type AccountRow = Prisma.UserGetPayload<{ select: typeof accountSelect }>;
+
+export function accountView(user: AccountRow): AccountView {
+  const { profile } = user;
+  const city = cities.find((name) => name === profile?.city);
+  if (!profile || !city) throw new Error('Account is missing a valid profile.');
+  const { address, diet, allergens, budget } = profile;
+  return { id: user.id, email: user.email, profile: { address, city, diet, allergens, budget } };
+}
+
+const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+
+export function makeSession(kind: SessionKind, now = Date.now()) {
+  const token = randomBytes(32).toString('base64url');
+  return {
+    token,
+    data: { tokenHash: tokenHash(token), kind, expiresAt: new Date(now + (kind === 'web' ? webSessionMs : evalSessionMs)) },
+  };
+}
+
+function fromCookie(request: Request) {
+  const entry = request.headers.cookie?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${sessionCookie}=`));
+  return entry?.slice(sessionCookie.length + 1);
+}
+
+async function lookupSession(db: PrismaClient, token?: string, kind?: SessionKind) {
+  if (!token || !tokenPattern.test(token)) return null;
+
+  const session = await db.authSession.findUnique({
+    where: { tokenHash: tokenHash(token) },
+    select: { kind: true, expiresAt: true, user: { select: accountSelect } },
+  });
+  if (!session || session.expiresAt <= new Date() || (kind && session.kind !== kind)) return null;
+  return { kind: session.kind, user: accountView(session.user) };
+}
+
+export function resolveBearerSession(db: PrismaClient, authorization?: string) {
+  const token = authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/i)?.[1];
+  return lookupSession(db, token);
+}
+
+export function resolveAccountSession(db: PrismaClient, request: Request) {
+  return request.headers.authorization === undefined
+    ? lookupSession(db, fromCookie(request), 'web')
+    : resolveBearerSession(db, request.headers.authorization);
+}
+
+export async function revokeBrowserSession(db: PrismaClient, request: Request) {
+  const token = fromCookie(request);
+  if (token && tokenPattern.test(token)) {
+    await db.authSession.deleteMany({ where: { tokenHash: tokenHash(token), kind: 'web' } });
+  }
+}

@@ -1,0 +1,54 @@
+:root {
+  color-scheme: light;
+  --background: #f3f6f2;
+  --surface: #fff;
+  --text: #15251e;
+  --quiet: #42564c;
+  --line: #c8d3cb;
+  --accent: #205841;
+  --accent-soft: #e5f2ea;
+  --error: #8c2929;
+  --error-soft: #fbeceb;
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--text); background: var(--background); line-height: 1.5; }
+button, input, select, textarea { font: inherit; }
+button { min-height: 44px; cursor: pointer; }
+button:disabled { cursor: wait; opacity: .64; }
+:where(button, input, select, textarea):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+.shell { max-width: 65rem; margin-inline: auto; padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 3rem; }
+.masthead { min-height: 3rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.brand { font-weight: 750; font-size: 1.35rem; letter-spacing: -.035em; }
+.brand span { color: var(--accent); }
+.account-panel { width: min(100%, 36rem); margin: clamp(1rem, 5vw, 3rem) auto 0; padding: clamp(1.15rem, 4vw, 2.25rem); background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; }
+.account-panel h1 { font-size: clamp(1.75rem, 5vw, 2.4rem); line-height: 1.15; letter-spacing: -.04em; margin: 0 0 1.25rem; }
+.account-email { margin: -.6rem 0 1.4rem; color: var(--quiet); overflow-wrap: anywhere; }
+.mode-picker { display: flex; gap: .35rem; padding: .3rem; background: var(--background); border-radius: .65rem; margin-bottom: 1.5rem; }
+.mode-picker button { flex: 1; background: transparent; border: 1px solid transparent; border-radius: .4rem; color: var(--quiet); padding-inline: .45rem; }
+.mode-picker button[aria-pressed="true"] { color: var(--text); background: var(--surface); border-color: var(--line); font-weight: 650; }
+form { display: grid; gap: 1rem; }
+.field { display: grid; gap: .35rem; min-width: 0; font-weight: 600; }
+.field :is(input, select, textarea) { min-width: 0; min-height: 44px; width: 100%; padding: .55rem .7rem; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: .45rem; font-weight: 400; }
+.field textarea { resize: vertical; }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.field-hint { color: var(--quiet); font-size: .9rem; font-weight: 400; }
+.budget-field { max-width: 13rem; }
+.allergens { border: 0; margin: 0; padding: 0; min-width: 0; }
+.allergens legend { padding: 0; font-weight: 600; margin-bottom: .25rem; }
+.checkbox-grid { display: flex; flex-wrap: wrap; gap: .35rem .65rem; }
+.option { display: flex; align-items: center; min-height: 44px; padding-inline: .4rem; gap: .4rem; }
+.option input { margin: 0; width: 1rem; height: 1rem; accent-color: var(--accent); }
+.primary, .secondary { border: 1px solid var(--accent); border-radius: .45rem; padding: .55rem 1rem; font-weight: 650; }
+.primary { width: 100%; background: var(--accent); color: #fff; margin-top: .25rem; }
+.secondary { background: transparent; color: var(--accent); white-space: nowrap; }
+.feedback { padding: .65rem .85rem; border-radius: .45rem; margin-bottom: 1rem; overflow-wrap: anywhere; }
+.feedback.success { color: var(--accent); background: var(--accent-soft); }
+.feedback.error { color: var(--error); background: var(--error-soft); }
+.feedback ul { margin: .3rem 0 0; padding-left: 1.15rem; }
+
+@media (max-width: 26rem) {
+  .field-grid { grid-template-columns: 1fr; }
+}

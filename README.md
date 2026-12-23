@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a food ordering project for India AI Open. This first milestone sets up the Next.js frontend, Express API, and PostgreSQL catalogue. Ordering and login are still in development.
+Twiggy Genie is a food ordering project for India AI Open. It currently includes the seeded PostgreSQL catalogue, signup, login, profile editing, and evaluator token issuance. Commerce and MCP tools are the next milestones.
 
 ## Run locally
 
@@ -14,8 +14,38 @@ npm run db:migrate
 npm run db:seed
 ```
 
-Run `npm run dev:web` and `npm run dev:api` in separate terminals. Genie opens at `http://localhost:3000`. The API health check is at `http://localhost:3001/health`.
+Run `npm run dev:web` and `npm run dev:api` in separate terminals. Open `http://localhost:3000`, select **Create account**, and save your delivery address and food preferences. The API health check is at `http://localhost:3001/health`.
 
 The seed command downloads the official archive, checks its structure and original IDs, and imports 120 restaurants and 3,000 dishes in one transaction. Running it again inserts only missing IDs. It also validates the 40 sample intents for later use by the eval runner. Set `TWIGGY_DATASET_ZIP` to a downloaded archive path to seed without downloading it again.
 
 See [dataset notes](docs/dataset.md) for fields, availability, and expected eval outcomes.
+
+## Accounts and profiles
+
+Twiggy uses a browser session for signup, login, profile editing, and logout. The active session determines which profile a request reads or edits. Supported diets are `veg`, `jain`, `eggetarian`, and `nonveg`. Budget amounts are whole rupees. The browser keeps its session in an HTTP-only cookie. Passwords use salted scrypt, and the database stores only a digest of each session token.
+
+| Endpoint | Request |
+| --- | --- |
+| `POST /api/auth/signup` | JSON with `email`, `password` (12–128 characters), and `profile` with `address`, `city`, `diet`, `allergens`, and `budget` |
+| `POST /api/auth/login` | JSON with `email` and `password` |
+| `GET /api/profile` | Browser cookie or `Authorization: Bearer <token>` |
+| `PATCH /api/profile` | Authenticated request with one or more profile fields in JSON |
+| `POST /api/auth/logout` | Browser cookie and JSON `{}` |
+
+The web app proxies `/api` to the local Express server. To use a different API origin, set `TWIGGY_API_ORIGIN` in `apps/web/.env.local` or the web build environment. Set `TWIGGY_WEB_ORIGIN` in the API environment when using a web origin other than the default local port 3000. In production, the API requires an HTTPS web origin and uses secure cookies. The API ignores forwarded client IPs by default. Set `TWIGGY_TRUST_PROXY_HOPS` only behind a verified fixed chain of proxies.
+
+## Get an eval token
+
+`POST /api/eval/token` accepts `diet`, `allergens`, `city`, and `budget`. Every successful call creates a separate eval user and returns `{"token":"..."}`. Tokens expire after six hours. You can verify the token against `/api/profile` now. The same bearer session lookup will be used by the `/mcp` endpoint once the tools are implemented.
+
+```powershell
+$profile = @{ diet = 'veg'; allergens = @('peanuts'); city = 'Hyderabad'; budget = 500 } | ConvertTo-Json
+$evalSession = Invoke-RestMethod -Method Post -Uri 'http://localhost:3001/api/eval/token' -ContentType 'application/json' -Body $profile
+Invoke-RestMethod -Uri 'http://localhost:3001/api/profile' -Headers @{ Authorization = "Bearer $($evalSession.token)" }
+```
+
+Account endpoints reject bodies over 8 KB and rate-limit repeated signup, login, and eval token requests. Limits are per API process. Run `npm run db:prune-accounts` periodically to remove expired sessions and eval users older than seven days. It preserves registered accounts.
+
+## Account checks
+
+Set `TEST_DATABASE_URL` to a separate, migrated PostgreSQL database and run `npm run test:accounts`. The suite verifies signup, logout, login, profile isolation, all four evaluation diets, fresh tokens for repeated requests, expired-token rejection, and eval request limits. Run `npm run typecheck` and `npm run build:web` to check the API and web app.

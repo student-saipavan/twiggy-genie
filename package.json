@@ -10,10 +10,12 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx scripts/seed.ts",
+    "db:prune-accounts": "tsx scripts/prune-accounts.ts",
     "dev:api": "tsx watch apps/api/server.ts",
     "dev:web": "next dev apps/web",
     "start:web": "next start apps/web",
     "build:web": "next build apps/web",
+    "test:accounts": "tsx --test tests/accounts.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -22,6 +24,7 @@
     "adm-zip": "^0.6.1",
     "dotenv": "^17.0.0",
     "express": "^5.0.0",
+    "express-rate-limit": "^8.7.6",
     "next": "^16.0.0",
     "pg": "^8.0.0",
     "react": "^19.0.0",

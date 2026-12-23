@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import {
   formatPaise, type GenieCart, type GenieEvent, type GenieOrder, type GeniePreview, type GenieSuggestion, type GenieTool,
 } from '../../../src/genie-events';
@@ -45,10 +45,13 @@ async function readStream(body: ReadableStream<Uint8Array>, onEvent: (event: Gen
   }
 }
 
-function Preview({ preview, busy, send }: { preview: GeniePreview; busy: boolean; send: (message: string) => void }) {
+function Preview({ preview, busy, send, sectionRef }: {
+  preview: GeniePreview; busy: boolean; send: (message: string) => void; sectionRef: RefObject<HTMLElement | null>;
+}) {
   const second = preview.approval_step === 'second';
   return (
-    <section className="checkout-preview" aria-label={second ? 'Second confirmation' : 'Order preview'}>
+    <section className="checkout-preview" ref={sectionRef} tabIndex={-1}
+      aria-label={second ? 'Second confirmation' : 'Order preview'}>
       <div className="preview-heading">
         <div>
           <h3>{second ? 'Confirm the total again' : 'Order preview'}</h3>
@@ -71,9 +74,9 @@ function Preview({ preview, busy, send }: { preview: GeniePreview; busy: boolean
   );
 }
 
-function CartPanel({ cart, busy, expanded, error, send, close, dismiss }: {
+function CartPanel({ cart, busy, expanded, error, send, close, dismiss, showPreview }: {
   cart: GenieCart | null; busy: boolean; expanded: boolean; error: string | null; send: (message: string) => void;
-  close: () => void; dismiss: () => void;
+  close: () => void; dismiss: () => void; showPreview?: () => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -124,7 +127,10 @@ function CartPanel({ cart, busy, expanded, error, send, close, dismiss }: {
       ) : <p className="cart-empty">{cart ? 'Ask Genie to add a dish to get started.' : error ? 'Cart will refresh after your next message.' : 'Loading your cart…'}</p>}
       {cart?.issues.map((issue) => <p className="genie-note" key={`${issue.code}-${issue.dish_id ?? ''}`}>{issue.message}</p>)}
       <div className="cart-total"><span>Total</span><strong>{formatPaise(cart?.total_paise ?? 0)}</strong></div>
-      <button type="button" className="primary" disabled={busy || !cart?.items.length} onClick={() => send('Review my cart')}>Review order</button>
+      {Boolean(cart?.items.length) && (
+        <button type="button" className={showPreview ? 'secondary cart-review' : 'primary'} disabled={busy}
+          onClick={showPreview ?? (() => send('Review my cart'))}>{showPreview ? 'Go to preview' : 'Review order'}</button>
+      )}
     </aside>
   );
 }
@@ -142,6 +148,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
   const nextTurn = useRef(0);
   const scrollArea = useRef<HTMLDivElement>(null);
   const cartToggle = useRef<HTMLButtonElement>(null);
+  const previewSection = useRef<HTMLElement>(null);
   const profileKey = JSON.stringify(profile);
 
   useEffect(() => () => {
@@ -240,6 +247,12 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
     cartToggle.current?.focus();
   }
 
+  function showPreview() {
+    setCartExpanded(false);
+    previewSection.current?.focus({ preventScroll: true });
+    previewSection.current?.scrollIntoView({ block: 'nearest' });
+  }
+
   const itemCount = cart?.items.reduce((sum, { quantity }) => sum + quantity, 0) ?? 0;
   return (
     <main className="genie-layout" hidden={!active}>
@@ -295,7 +308,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
               </div>}
             </article>
           ))}
-          {preview && <Preview preview={preview} busy={busy} send={(text) => void send(text)} />}
+          {preview && <Preview preview={preview} busy={busy} sectionRef={previewSection} send={(text) => void send(text)} />}
           {busy && <p className="genie-thinking" role="status">Genie is working…</p>}
         </div>
         <form className="genie-composer" onSubmit={submit}>
@@ -306,6 +319,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
         </form>
       </section>
       <CartPanel cart={cart} busy={busy} expanded={cartExpanded} error={cartError} close={closeCart} dismiss={() => setCartExpanded(false)}
+        showPreview={preview ? showPreview : undefined}
         send={(text) => { setCartExpanded(false); void send(text); }} />
     </main>
   );

@@ -129,6 +129,7 @@ form { display: grid; gap: 1rem; }
 .cart-stepper button { color: var(--accent); background: var(--background); border: 1px solid var(--line); border-radius: .4rem; width: 44px; }
 .cart-total { margin-block: .9rem .45rem; }
 .cart-total strong { font-size: 1.15rem; }
+.cart-review { width: 100%; }
 .checkout-preview { width: min(100%, 37rem); margin-bottom: .8rem; padding: 1rem; background: #f8fbf7; border: 1px solid var(--accent); border-radius: .75rem; }
 .preview-heading { display: flex; justify-content: space-between; gap: .65rem; align-items: flex-start; }
 .preview-heading h3 { margin: 0; font-size: 1.05rem; }

@@ -7,9 +7,11 @@
     "node": "^22.12.0 || >=24.0.0"
   },
   "scripts": {
+    "start": "tsx apps/server.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx scripts/seed.ts",
+    "db:cache-dataset": "tsx scripts/cache-dataset.ts",
     "db:prune-accounts": "tsx scripts/prune-accounts.ts",
     "dev:api": "tsx watch apps/api/server.ts",
     "dev:web": "next dev apps/web",
@@ -20,6 +22,7 @@
     "test:orders": "tsx --test tests/orders.test.ts",
     "test:mcp": "tsx --test tests/mcp.test.ts",
     "test:genie": "tsx --test tests/genie.test.ts",
+    "eval:genie": "tsx scripts/eval/genie.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

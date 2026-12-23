@@ -51,7 +51,7 @@ const intentSchema = z.object({
   }).strict(),
 });
 
-async function downloadDataset() {
+export async function downloadDataset() {
   const response = await fetch(datasetUrl, { signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`Dataset download failed (HTTP ${response.status}).`);
   return Buffer.from(await response.arrayBuffer());

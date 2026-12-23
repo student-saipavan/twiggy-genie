@@ -231,6 +231,9 @@ export async function runGenieTurn(input: {
           if (found.length >= 3) break;
         }
         if (!found.length) {
+          if (food.restaurant) {
+            return reply(`I couldn’t find an available match from ${food.restaurant} within your preferences and limits. Which other restaurants should I check?`);
+          }
           const detail = food.query ? ` for “${food.query}”` : '';
           return reply(`I couldn’t find an available match${detail} within your preferences and limits. Would you like to try a different dish?`);
         }

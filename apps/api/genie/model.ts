@@ -23,7 +23,9 @@ const completion = z.object({
 export type ModelUsage = { input_tokens: number; output_tokens: number };
 export type GenieInterpreter = (message: string, explicit: FoodRequest, signal: AbortSignal) => Promise<{ plan: ChatPlan; usage: ModelUsage }>;
 
-export function configuredInterpreter(env: NodeJS.ProcessEnv): GenieInterpreter | undefined {
+export function configuredInterpreter(
+  env: Readonly<Record<string, string | undefined>>,
+): GenieInterpreter | undefined {
   const { GENIE_MODEL, GENIE_MODEL_API_KEY, GENIE_MODEL_BASE_URL = 'https://api.openai.com/v1' } = env;
   if (!GENIE_MODEL || !GENIE_MODEL_API_KEY) return undefined;
   const endpoint = new URL(`${GENIE_MODEL_BASE_URL.replace(/\/$/, '')}/chat/completions`);

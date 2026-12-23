@@ -19,7 +19,14 @@ export function createApp(db: PrismaClient, config: AppConfig = {}) {
     orderClock = () => new Date() } = config;
   app.disable('x-powered-by');
   if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
-  app.get('/health', (_request, response) => response.json({ status: 'ok' }));
+  app.get('/health', noStore, async (_request, response) => {
+    try {
+      await db.$queryRaw`SELECT 1`;
+      response.json({ status: 'ok' });
+    } catch {
+      response.status(503).json({ status: 'unavailable' });
+    }
+  });
   app.all('/mcp', noStore, mcpEndpoint(db, webOrigins, orderClock));
   app.use('/api/genie', genieRoutes(db, { webOrigins, clock: orderClock, interpret: config.interpretGenie }));
   app.use('/api', accountRoutes(db, { secureCookies, webOrigins }));

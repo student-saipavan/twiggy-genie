@@ -154,6 +154,16 @@ test('suggestions can be selected across turns, while an incompatible request le
   assert(picked.total_paise < 30_000);
 });
 
+test('a missing named restaurant is identified without switching restaurants or changing the cart', async (t) => {
+  const { user, db } = await fixture(t);
+  const shopper = await user({ city: 'Bengaluru', diet: 'nonveg', allergens: ['peanut'] });
+  const events = await shopper.send('Order from Spice House 7, whatever they recommend');
+  assert.match(text(events), /Spice House 7.*Which other restaurants should I check\?/);
+  assert(!events.some((event) => event.type === 'tool' && ['add_to_cart', 'place_order'].includes(event.name)));
+  assert.deepEqual((await shopper.cart()).items, []);
+  assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
+});
+
 test('the configured interpreter can suggest a dish while explicit limits and approval stay in Genie', async (t) => {
   const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
   const model = createServer(async (request, response) => {

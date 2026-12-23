@@ -16,13 +16,32 @@ npm run db:seed
 
 Run `npm run dev:web` and `npm run dev:api` in separate terminals. Open `http://localhost:3000`, create an account, and start chatting with Genie. Use **Profile** to update your address, add a delivery pin for time estimates, and change food preferences. The API health check is at `http://localhost:3001/health`.
 
-The seed command downloads the official archive, checks its structure and original IDs, and imports 120 restaurants and 3,000 dishes in one transaction. Running it again inserts only missing IDs. It also validates the 40 sample intents for later use by the eval runner. Set `TWIGGY_DATASET_ZIP` to a downloaded archive path to seed without downloading it again.
+The seed command downloads the official archive, checks its structure and original IDs, and imports 120 restaurants and 3,000 dishes in one transaction. Running it again inserts only missing IDs. It also validates the 40 sample intents used by the eval runner. Set `TWIGGY_DATASET_ZIP` to a downloaded archive path to reuse it for seeding and evaluation.
 
 See [dataset notes](docs/dataset.md) for fields, availability, and expected eval outcomes.
 
 See the [Commerce API guide](docs/commerce-api.md) for authenticated search, ETA, cart, checkout, and tracking examples.
 
 See the [MCP guide](docs/mcp.md) for the tool schemas, authenticated client setup, and a reproducible MCP Inspector check.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the request flow, account boundaries, and checkout safeguards.
+
+## Deploy
+
+The [Render Blueprint](render.yaml) defines one Node.js web service in Singapore and a PostgreSQL database in the same region. The Blueprint builds the web app and caches the official catalogue archive. On startup it applies migrations, seeds PostgreSQL, and starts the web and API on the same origin.
+
+[Open the Render setup for Twiggy Genie](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fstudent-saipavan%2Ftwiggy-genie) and use the `main` branch.
+
+| Route on the deployed HTTPS origin | Purpose |
+| --- | --- |
+| `/` | Genie web app |
+| `/mcp` | Authenticated MCP endpoint |
+| `/health` | Service and database health |
+| `/api/eval/token` | Issues a fresh eval bearer token |
+
+Use the site URL and its `/mcp` URL for the submission. Run the [Inspector check](docs/mcp.md#verify-with-mcp-inspector) using the deployed origin and a token issued by that deployment. If you add a custom host, set `TWIGGY_WEB_ORIGIN` to that HTTPS origin. The default Render hostname is detected automatically.
+
+The Blueprint uses Render's free demo plans. The web service can sleep when idle and the free database expires after 30 days. [Render free plan limits](https://render.com/docs/free)
 
 ## Order with Genie
 
@@ -70,3 +89,37 @@ Run `npm run test:orders` against the same seeded test database. It verifies con
 Run `npm run test:mcp` to verify input and output schemas, bearer authentication, per-user isolation, and the checkout guardrails through the MCP transport.
 
 Run `npm run test:genie` to verify the streamed chat, budget and allergy filters, quantity edits, swaps, and both checkout approval stages through the live MCP transport.
+
+## Genie evaluation
+
+Start a migrated, seeded test API with the built-in interpreter. The runner creates a fresh eval account for each intent and places simulated orders for successful checkout cases.
+
+```sh
+npm run eval:genie -- --local-model
+```
+
+Use `--base-url` to target a different API origin. For machine-readable results, run `npm run --silent eval:genie -- --local-model --json`. Use `--local-model` for runs with the hosted model disabled.
+
+The runner sends the original prompts through Genie's streaming chat endpoint and checks the resulting cart and order through the real MCP endpoint. It compares proposed dishes with the official catalogue and sends “yes” only after a valid preview. Totals above ₹2,000 must produce a second approval before the runner can place an order. Latency sums chat request durations per intent, including approval turns. Tool calls count Genie's attempted MCP calls. Independent verification calls and eval-token issuance are excluded from those two metrics.
+
+### Measured results
+
+Local run using the built-in interpreter, a freshly seeded PGlite database, and the HTTP API.
+
+| Metric | Result |
+| --- | ---: |
+| Official sample intents exercised | 40 |
+| Task success across all sample intents | 34/40 (85.0%) |
+| Requests without an exact match in the supplied catalogue | 6 |
+| Unexpected failures | 0 |
+| Constraint violations | 0 |
+| Simulated orders placed and verified through MCP | 17 |
+| Average Genie MCP calls per intent | 3.95 |
+| Average chat latency per intent | 133 ms |
+| 95th-percentile chat latency per intent | 282 ms |
+| Billed model cost for the run | $0.00 |
+| Supplemental guardrail controls | 2/2 passed |
+
+The six catalogue gaps were paneer biryani in Pune (#5), Spice House 7 in Bengaluru (#6), chicken biryani in Delhi and Pune (#15 and #29), and desserts within the requested budget in Mumbai and Hyderabad (#20 and #34). Genie left the carts empty in these cases. The supplemental controls verified two-stage approval on an available high-value basket and safe ordering from a restaurant with an injected description.
+
+**Failure and fix.** In the baseline, case #6 received a generic no-match reply. Genie now names the restaurant the user requested and asks which other restaurants to check. The regression test verifies that the reply leaves the cart and order history untouched. Unexpected failures fell from one to zero on the rerun.

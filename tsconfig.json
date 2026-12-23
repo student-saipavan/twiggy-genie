@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["apps/api/**/*.ts", "scripts/**/*.ts", "src/**/*.ts", "tests/**/*.ts", "prisma.config.ts"]
+  "include": ["apps/api/**/*.ts", "apps/server.ts", "scripts/**/*.ts", "src/**/*.ts", "tests/**/*.ts", "prisma.config.ts"]
 }

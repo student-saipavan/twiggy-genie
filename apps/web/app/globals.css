@@ -5,6 +5,7 @@
   --text: #15251e;
   --quiet: #42564c;
   --line: #c8d3cb;
+  --control-border: #778b80;
   --accent: #205841;
   --accent-soft: #e5f2ea;
   --error: #8c2929;
@@ -31,7 +32,7 @@ button:disabled { cursor: wait; opacity: .64; }
 .mode-picker button[aria-pressed="true"] { color: var(--text); background: var(--surface); border-color: var(--line); font-weight: 650; }
 form { display: grid; gap: 1rem; }
 .field { display: grid; gap: .35rem; min-width: 0; font-weight: 600; }
-.field :is(input, select, textarea) { min-width: 0; min-height: 44px; width: 100%; padding: .55rem .7rem; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: .45rem; font-weight: 400; }
+.field :is(input, select, textarea) { min-width: 0; min-height: 44px; width: 100%; padding: .55rem .7rem; color: var(--text); background: var(--surface); border: 1px solid var(--control-border); border-radius: .45rem; font-weight: 400; }
 .field textarea { resize: vertical; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .field-hint { color: var(--quiet); font-size: .9rem; font-weight: 400; }
@@ -111,7 +112,7 @@ form { display: grid; gap: 1rem; }
 .genie-order strong { text-transform: capitalize; }
 .order-id { color: var(--quiet); font-size: .76rem; overflow-wrap: anywhere; }
 .genie-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .55rem; border-top: 1px solid var(--line); padding: .85rem clamp(1rem, 3vw, 1.7rem); }
-.genie-composer textarea { width: 100%; border: 1px solid var(--line); border-radius: .55rem; padding: .6rem .7rem; resize: vertical; min-height: 48px; max-height: 10rem; background: var(--surface); }
+.genie-composer textarea { width: 100%; border: 1px solid var(--control-border); border-radius: .55rem; padding: .6rem .7rem; resize: vertical; min-height: 48px; max-height: 10rem; background: var(--surface); }
 .genie-composer button { width: auto; }
 
 .genie-cart { position: sticky; top: 1rem; padding: 1.1rem; }

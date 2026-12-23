@@ -1,0 +1,12 @@
+/node_modules/
+/.npm-cache/
+/.data/
+/.twiggy-dataset.zip
+/.env
+.env.*
+!.env.example
+/apps/web/.next/
+/apps/web/next-env.d.ts
+/.next/
+/src/generated/
+*.tsbuildinfo

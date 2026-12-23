@@ -71,14 +71,30 @@ function Preview({ preview, busy, send }: { preview: GeniePreview; busy: boolean
   );
 }
 
-function CartPanel({ cart, busy, expanded, error, send, collapse }: {
-  cart: GenieCart | null; busy: boolean; expanded: boolean; error: string | null; send: (message: string) => void; collapse: () => void;
+function CartPanel({ cart, busy, expanded, error, send, close, dismiss }: {
+  cart: GenieCart | null; busy: boolean; expanded: boolean; error: string | null; send: (message: string) => void;
+  close: () => void; dismiss: () => void;
 }) {
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (expanded) closeButton.current?.focus();
+  }, [expanded]);
+
   return (
-    <aside className={`genie-cart ${expanded ? 'cart-expanded' : ''}`} id="genie-cart" aria-label="Your cart">
+    <aside className={`genie-cart ${expanded ? 'cart-expanded' : ''}`} id="genie-cart" aria-label="Your cart"
+      onKeyDown={(event) => {
+        if (expanded && event.key === 'Escape') {
+          event.preventDefault();
+          close();
+        }
+      }}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (expanded && !event.currentTarget.contains(next) && next?.id !== 'genie-cart-toggle') dismiss();
+      }}>
       <header>
         <div className="cart-heading"><h2>Your cart</h2>
-          <button type="button" className="secondary cart-close" onClick={collapse}>Close</button>
+          <button type="button" className="secondary cart-close" ref={closeButton} onClick={close}>Close</button>
         </div>
         {cart?.eta_minutes !== null && cart?.eta_minutes !== undefined && <p>Estimated delivery in {cart.eta_minutes} min</p>}
       </header>
@@ -125,6 +141,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
   const cartRefresh = useRef<AbortController | null>(null);
   const nextTurn = useRef(0);
   const scrollArea = useRef<HTMLDivElement>(null);
+  const cartToggle = useRef<HTMLButtonElement>(null);
   const profileKey = JSON.stringify(profile);
 
   useEffect(() => () => {
@@ -218,6 +235,11 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
     }
   }
 
+  function closeCart() {
+    setCartExpanded(false);
+    cartToggle.current?.focus();
+  }
+
   const itemCount = cart?.items.reduce((sum, { quantity }) => sum + quantity, 0) ?? 0;
   return (
     <main className="genie-layout" hidden={!active}>
@@ -228,8 +250,9 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
             <p>{profile.city} <span aria-hidden="true">·</span> {dietLabels[profile.diet]}
               {profile.allergens.length ? ` · Avoids ${profile.allergens.map(allergenName).join(', ')}` : ''}</p>
           </div>
-          <button type="button" className="secondary cart-toggle" aria-controls="genie-cart" aria-expanded={cartExpanded}
-            onClick={() => setCartExpanded(!cartExpanded)}>Cart{itemCount > 0 ? ` (${itemCount})` : ''}</button>
+          <button type="button" className="secondary cart-toggle" id="genie-cart-toggle" ref={cartToggle}
+            aria-controls="genie-cart" aria-expanded={cartExpanded}
+            onClick={() => cartExpanded ? closeCart() : setCartExpanded(true)}>Cart{itemCount > 0 ? ` (${itemCount})` : ''}</button>
         </header>
         <div className="genie-thread" ref={scrollArea} role="log" aria-label="Conversation" aria-busy={busy}>
           {!turns.length && (
@@ -282,7 +305,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
           <button className="primary" type="submit" disabled={busy || !draft.trim()}>Send</button>
         </form>
       </section>
-      <CartPanel cart={cart} busy={busy} expanded={cartExpanded} error={cartError} collapse={() => setCartExpanded(false)}
+      <CartPanel cart={cart} busy={busy} expanded={cartExpanded} error={cartError} close={closeCart} dismiss={() => setCartExpanded(false)}
         send={(text) => { setCartExpanded(false); void send(text); }} />
     </main>
   );

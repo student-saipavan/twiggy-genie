@@ -312,9 +312,11 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
           {busy && <p className="genie-thinking" role="status">Genie is working…</p>}
         </div>
         <form className="genie-composer" onSubmit={submit}>
-          <label className="sr-only" htmlFor="genie-message">Message Genie</label>
-          <textarea id="genie-message" placeholder="Message Genie…" value={draft} onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={composerKey} rows={2} maxLength={1_000} />
+          <div className="genie-composer-field">
+            <label htmlFor="genie-message">Message Genie</label>
+            <textarea id="genie-message" value={draft} onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={composerKey} rows={2} maxLength={1_000} />
+          </div>
           <button className="primary" type="submit" disabled={busy || !draft.trim()}>Send</button>
         </form>
       </section>

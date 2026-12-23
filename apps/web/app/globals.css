@@ -112,6 +112,8 @@ form { display: grid; gap: 1rem; }
 .genie-order strong { text-transform: capitalize; }
 .order-id { color: var(--quiet); font-size: .76rem; overflow-wrap: anywhere; }
 .genie-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .55rem; border-top: 1px solid var(--line); padding: .85rem clamp(1rem, 3vw, 1.7rem); }
+.genie-composer-field { display: grid; gap: .35rem; }
+.genie-composer-field label { color: var(--quiet); font-size: .875rem; font-weight: 650; }
 .genie-composer textarea { width: 100%; border: 1px solid var(--control-border); border-radius: .55rem; padding: .6rem .7rem; resize: vertical; min-height: 48px; max-height: 10rem; background: var(--surface); }
 .genie-composer button { width: auto; }
 

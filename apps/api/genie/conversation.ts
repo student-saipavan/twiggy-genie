@@ -11,6 +11,7 @@ const conversationSchema = z.strictObject({
     expiresAt: z.iso.datetime(),
   }).optional(),
   options: z.strictObject({ ids: z.array(z.string().regex(/^D\d{4}$/)).max(3), food: foodRequest }).optional(),
+  pendingSearchBudgetPaise: foodRequest.shape.max_total_paise,
   lastOrderId: z.uuidv4().optional(),
 });
 

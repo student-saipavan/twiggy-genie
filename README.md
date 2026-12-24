@@ -115,11 +115,13 @@ Local run using the built-in interpreter, a freshly seeded PGlite database, and 
 | Constraint violations | 0 |
 | Simulated orders placed and verified through MCP | 17 |
 | Average Genie MCP calls per intent | 3.95 |
-| Average chat latency per intent | 133 ms |
-| 95th-percentile chat latency per intent | 282 ms |
+| Average chat latency per intent | 175 ms |
+| 95th-percentile chat latency per intent | 363 ms |
 | Billed model cost for the run | $0.00 |
 | Supplemental guardrail controls | 2/2 passed |
 
 The six catalogue gaps were paneer biryani in Pune (#5), Spice House 7 in Bengaluru (#6), chicken biryani in Delhi and Pune (#15 and #29), and desserts within the requested budget in Mumbai and Hyderabad (#20 and #34). Genie left the carts empty in these cases. The supplemental controls verified two-stage approval on an available high-value basket and safe ordering from a restaurant with an injected description.
 
 **Failure and fix.** In the baseline, case #6 received a generic no-match reply. Genie now names the restaurant the user requested and asks which other restaurants to check. The regression test verifies that the reply leaves the cart and order history untouched. Unexpected failures fell from one to zero on the rerun.
+
+**Follow-up budget regression.** After an unavailable restaurant, changing the restaurant used to drop a ₹100 cap and produce a ₹228 preview. Genie now retains the cap across follow-up searches. The integration test verifies that the cart stays empty until the user explicitly raises the cap to ₹250. The new preview still requires approval.

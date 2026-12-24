@@ -108,6 +108,7 @@ export async function runGenieTurn(input: {
     } else if (result.order) {
       state.lastOrderId = result.order.id;
       delete state.options;
+      delete state.pendingSearchBudgetPaise;
       emit({ type: 'order', order: result.order });
       reply(`Order placed with ${result.order.restaurant.name} for ${formatPaise(result.order.total_paise)}.`);
       await readCart();
@@ -117,6 +118,7 @@ export async function runGenieTurn(input: {
 
   if (isDecline(input.text)) {
     delete state.pending;
+    delete state.pendingSearchBudgetPaise;
     emit({ type: 'preview', preview: null });
     reply('Your cart is still available. You can change it or ask for a new preview.');
     return noModelUsage;
@@ -162,6 +164,7 @@ export async function runGenieTurn(input: {
     };
     const addDish = async (id: string, food: FoodRequest) => {
       const next = await change({ dish_id: id, quantity: food.quantity, constraints: cartRestrictions(food) });
+      delete state.pendingSearchBudgetPaise;
       await previewCart(next);
     };
 
@@ -172,6 +175,7 @@ export async function runGenieTurn(input: {
       case 'preview': return previewCart(cart);
       case 'clear':
         await change({ operation: 'start_new' });
+        delete state.pendingSearchBudgetPaise;
         return reply('Your cart is empty. What should we look for next?');
       case 'choose': {
         const offer = state.options;
@@ -211,7 +215,10 @@ export async function runGenieTurn(input: {
         return previewCart(next);
       }
       case 'find': {
-        const { food, add } = plan;
+        const { add } = plan;
+        const budget = explicit.max_total_paise ?? state.pendingSearchBudgetPaise ?? plan.food.max_total_paise;
+        const food = budget === undefined ? plan.food : { ...plan.food, max_total_paise: budget };
+        if (budget !== undefined) state.pendingSearchBudgetPaise = budget;
         delete state.options;
         if (food.quantity < 1 || food.quantity > 50) return reply('How many portions would you like? I can add between 1 and 50.');
         if (cart.restaurant && food.restaurant && !cart.restaurant.name.toLowerCase().includes(food.restaurant.toLowerCase())) {

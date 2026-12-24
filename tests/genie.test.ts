@@ -164,6 +164,27 @@ test('a missing named restaurant is identified without switching restaurants or 
   assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
 });
 
+test('Genie keeps the original budget when the user follows up with a different restaurant', async (t) => {
+  const { user, db } = await fixture(t);
+  const shopper = await user();
+  const first = await shopper.send('Order Veg Dum Biryani from Missing Test Kitchen under ₹100');
+  assert.match(text(first), /Which other restaurants should I check\?/);
+
+  const followUp = await shopper.send('Veg Dum Biryani from Royal Corner 4');
+  assert.match(text(followUp), /couldn’t find an available match from Royal Corner 4/i);
+  assert(!used(followUp, 'add_to_cart'));
+  assert(!used(followUp, 'preview_order'));
+  assert.deepEqual((await shopper.cart()).items, []);
+
+  const sameLimit = await shopper.send('Veg Dum Biryani from Royal Corner 4');
+  assert(!used(sameLimit, 'add_to_cart'));
+
+  const raisedLimit = await shopper.send('Veg Dum Biryani from Royal Corner 4 under ₹250');
+  assert.equal(preview(raisedLimit).total_paise, 22_800);
+  assert.equal((await shopper.cart()).constraints.max_total_paise, 24_999);
+  assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
+});
+
 test('the configured interpreter can suggest a dish while explicit limits and approval stay in Genie', async (t) => {
   const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
   const model = createServer(async (request, response) => {

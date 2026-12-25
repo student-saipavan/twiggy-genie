@@ -34,6 +34,31 @@ export type GenieEvent =
   | { type: 'error'; message: string }
   | { type: 'done'; usage: { input_tokens: number; output_tokens: number } };
 
+export type GenieTurn = {
+  user: string;
+  assistant: string;
+  tools: Extract<GenieEvent, { type: 'tool' }>[];
+  suggestions?: GenieSuggestion[];
+  order?: GenieOrder;
+  error?: string;
+};
+
+export type GenieChatTurn = GenieTurn & { id: number };
+export type GenieHistory = { turns: GenieChatTurn[]; preview: GeniePreview | null; busy: boolean };
+
+export function applyGenieEvent<Turn extends GenieTurn>(turn: Turn, event: GenieEvent): Turn {
+  switch (event.type) {
+    case 'delta': return { ...turn, assistant: turn.assistant + event.text };
+    case 'tool': return {
+      ...turn, tools: event.status === 'running' ? [...turn.tools, event] : turn.tools.map((tool) => tool.id === event.id ? event : tool),
+    };
+    case 'suggestions': return { ...turn, suggestions: event.suggestions };
+    case 'order': return { ...turn, order: event.order };
+    case 'error': return { ...turn, error: event.message };
+    default: return turn;
+  }
+}
+
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 export function formatPaise(paise: number) {
   return rupees.format(paise / 100);

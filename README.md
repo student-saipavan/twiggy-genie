@@ -49,11 +49,15 @@ Try “Find something spicy under ₹300” to see dishes, or “Order a vegetar
 
 After you place an order, its card in the chat updates automatically from Placed through Delivered. If you cancel the order before preparation starts, the card updates to Cancelled.
 
+Genie saves chat messages and tool calls to your account. When you refresh or sign back in, it restores the conversation and the current status of its orders. An order preview returns only while it is still valid for your cart.
+
 Genie can handle common ordering phrases with its local interpreter. For broader phrasing, set `GENIE_MODEL` and `GENIE_MODEL_API_KEY` in the API environment. Optionally set `GENIE_MODEL_BASE_URL` for a different OpenAI-compatible Chat Completions provider that supports function calls. The provider interprets the user's message. Cart updates and approvals are handled by Genie and the MCP server.
 
 `POST /api/genie/chat` accepts `{"text":"..."}` and streams newline-delimited JSON events. For an approval, also send the `approval_id` from the preview currently shown to the user. The API binds that ID to the account and exact preview stage. `GET /api/genie/cart` reads the cart using MCP. Both accept the web session cookie or an eval bearer token.
 
 `GET /api/genie/orders/:id/events` streams the current order status and subsequent changes as server-sent events. It accepts the web session cookie or an eval bearer token, checks order ownership, and ends after delivery or cancellation.
+
+`GET /api/genie/history` returns the signed-in user's chat turns and any valid preview. It uses the web session cookie or an eval bearer token.
 
 ## Accounts and profiles
 

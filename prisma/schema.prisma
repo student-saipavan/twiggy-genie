@@ -161,6 +161,17 @@ model GenieConversation {
   context        Json      @default("{}")
   leaseId        String?   @map("lease_id") @db.Uuid
   leaseExpiresAt DateTime? @map("lease_expires_at")
+  turns          GenieTurn[]
 
   @@map("genie_conversations")
+}
+
+model GenieTurn {
+  id             Int               @id @default(autoincrement())
+  userId         String            @map("user_id") @db.Uuid
+  conversation   GenieConversation @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  content        Json
+
+  @@index([userId, id])
+  @@map("genie_turns")
 }

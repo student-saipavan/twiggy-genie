@@ -1,13 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import {
-  formatPaise, isFinalOrderStatus, type GenieCart, type GenieEvent, type GenieOrder, type GeniePreview, type GenieSuggestion, type GenieTool,
+  applyGenieEvent, formatPaise, isFinalOrderStatus, type GenieCart, type GenieChatTurn, type GenieEvent, type GenieHistory,
+  type GenieOrder, type GeniePreview, type GenieTool,
 } from '../../../src/genie-events';
 import { allergenLabels, dietLabels, type ProfileView } from '../../../src/profile-options';
 
-type ToolEvent = Extract<GenieEvent, { type: 'tool' }>;
-type Turn = { id: number; user: string; assistant: string; tools: ToolEvent[]; suggestions?: GenieSuggestion[]; order?: GenieOrder; error?: string };
 type OrderUpdate = { order: GenieOrder; trackingUnavailable?: boolean };
 
 const toolNames: Record<GenieTool, string> = {
@@ -161,7 +160,9 @@ function CartPanel({ cart, busy, expanded, error, send, close, dismiss, showPrev
 }
 
 export function Genie({ profile, active }: { profile: ProfileView; active: boolean }) {
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [turns, setTurns] = useState<GenieChatTurn[]>([]);
+  const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [historyAttempt, setHistoryAttempt] = useState(0);
   const [draft, setDraft] = useState('');
   const [cart, setCart] = useState<GenieCart | null>(null);
   const [cartError, setCartError] = useState<string | null>(null);
@@ -217,7 +218,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
     return () => observer.disconnect();
   }, [turns, preview]);
 
-  function updateOrder(order: GenieOrder) {
+  const updateOrder = useCallback((order: GenieOrder) => {
     const { id } = order;
     if (isFinalOrderStatus(order.status)) {
       orderStreams.current.get(id)?.close();
@@ -227,9 +228,9 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
       const previous = updates[id]?.order;
       return previous && previous.history.length > order.history.length ? updates : { ...updates, [id]: { order } };
     });
-  }
+  }, []);
 
-  function followOrder(order: GenieOrder) {
+  const followOrder = useCallback((order: GenieOrder) => {
     updateOrder(order);
     const { id } = order;
     if (isFinalOrderStatus(order.status) || orderStreams.current.has(id)) return;
@@ -244,11 +245,42 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
       orderStreams.current.delete(id);
       setOrderUpdates((updates) => ({ ...updates, [id]: { order: updates[id]?.order ?? order, trackingUnavailable: true } }));
     };
-  }
+  }, [updateOrder]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    async function loadHistory() {
+      try {
+        const response = await fetch('/api/genie/history', { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error('Could not load your chat history.');
+        const history = await response.json() as GenieHistory;
+        if (controller.signal.aborted) return;
+        if (history.busy) {
+          retry = setTimeout(loadHistory, 500);
+          return;
+        }
+        nextTurn.current = history.turns.at(-1)?.id ?? 0;
+        setTurns(history.turns);
+        setPreview(history.preview);
+        for (const { order } of history.turns) {
+          if (order) followOrder(order);
+        }
+        setHistoryStatus('ready');
+      } catch {
+        if (!controller.signal.aborted) setHistoryStatus('error');
+      }
+    }
+    void loadHistory();
+    return () => {
+      controller.abort();
+      clearTimeout(retry);
+    };
+  }, [followOrder, historyAttempt]);
 
   async function send(message: string) {
     const text = message.trim();
-    if (!text || stream.current) return;
+    if (!text || stream.current || historyStatus !== 'ready') return;
     const controller = new AbortController();
     stream.current = controller;
     cartRefresh.current?.abort();
@@ -257,8 +289,12 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
     setDraft('');
     setBusy(true);
     setTurns((items) => [...items, { id, user: text, assistant: '', tools: [] }]);
-    const update = (apply: (turn: Turn) => Turn) =>
-      setTurns((items) => items.map((turn) => turn.id === id ? apply(turn) : turn));
+    const update = (event: GenieEvent) => setTurns((items) => {
+      const turn = items.at(-1);
+      if (!turn || turn.id !== id) return items;
+      const next = applyGenieEvent(turn, event);
+      return next === turn ? items : [...items.slice(0, -1), next];
+    });
 
     try {
       const response = await fetch('/api/genie/chat', {
@@ -271,23 +307,15 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
         throw new Error(rejection?.error?.message ?? 'Could not reach Genie. Try again.');
       }
       await readStream(response.body, (event) => {
-        if (event.type === 'delta') update((turn) => ({ ...turn, assistant: turn.assistant + event.text }));
-        if (event.type === 'tool') update((turn) => ({
-          ...turn, tools: event.status === 'running' ? [...turn.tools, event] : turn.tools.map((tool) => tool.id === event.id ? event : tool),
-        }));
+        update(event);
         if (event.type === 'cart') { setCart(event.cart); setCartError(null); }
         if (event.type === 'preview') setPreview(event.preview);
-        if (event.type === 'suggestions') update((turn) => ({ ...turn, suggestions: event.suggestions }));
-        if (event.type === 'order') {
-          followOrder(event.order);
-          update((turn) => ({ ...turn, order: event.order }));
-        }
-        if (event.type === 'error') update((turn) => ({ ...turn, error: event.message }));
+        if (event.type === 'order') followOrder(event.order);
       });
     } catch (error) {
       if (!controller.signal.aborted) {
         setPreview(null);
-        update((turn) => ({ ...turn, error: error instanceof Error ? error.message : 'Could not reach Genie.' }));
+        update({ type: 'error', message: error instanceof Error ? error.message : 'Could not reach Genie.' });
       }
     } finally {
       if (stream.current === controller) { stream.current = null; setBusy(false); }
@@ -318,6 +346,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
   }
 
   const itemCount = cart?.items.reduce((sum, { quantity }) => sum + quantity, 0) ?? 0;
+  const controlsDisabled = busy || historyStatus !== 'ready';
   return (
     <main className="genie-layout" hidden={!active}>
       <section className="genie-chat" aria-label="Chat with Genie">
@@ -331,8 +360,16 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
             aria-controls="genie-cart" aria-expanded={cartExpanded}
             onClick={() => cartExpanded ? closeCart() : setCartExpanded(true)}>Cart{itemCount > 0 ? ` (${itemCount})` : ''}</button>
         </header>
-        <div className="genie-thread" ref={scrollArea} role="log" aria-label="Conversation" aria-busy={busy}>
-          {!turns.length && (
+        <div className="genie-thread" ref={scrollArea} role="log" aria-label="Conversation" aria-busy={busy || historyStatus === 'loading'}>
+          {historyStatus === 'loading' && <p className="genie-thinking" role="status">Loading your conversation…</p>}
+          {historyStatus === 'error' && <div className="genie-welcome">
+            <p role="alert">Could not load your conversation.</p>
+            <button type="button" className="secondary" onClick={() => {
+              setHistoryStatus('loading');
+              setHistoryAttempt((attempt) => attempt + 1);
+            }}>Retry</button>
+          </div>}
+          {historyStatus === 'ready' && !turns.length && (
             <div className="genie-welcome">
               <h2>What are you craving?</h2>
               <p>Tell me what sounds good and when you need it.</p>
@@ -378,13 +415,13 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
         <form className="genie-composer" onSubmit={submit}>
           <div className="genie-composer-field">
             <label htmlFor="genie-message">Message Genie</label>
-            <textarea id="genie-message" value={draft} onChange={(event) => setDraft(event.target.value)}
+            <textarea id="genie-message" value={draft} onChange={(event) => setDraft(event.target.value)} disabled={historyStatus !== 'ready'}
               onKeyDown={composerKey} rows={2} maxLength={1_000} />
           </div>
-          <button className="primary" type="submit" disabled={busy || !draft.trim()}>Send</button>
+          <button className="primary" type="submit" disabled={controlsDisabled || !draft.trim()}>Send</button>
         </form>
       </section>
-      <CartPanel cart={cart} busy={busy} expanded={cartExpanded} error={cartError} close={closeCart} dismiss={() => setCartExpanded(false)}
+      <CartPanel cart={cart} busy={controlsDisabled} expanded={cartExpanded} error={cartError} close={closeCart} dismiss={() => setCartExpanded(false)}
         showPreview={preview ? showPreview : undefined}
         send={(text) => { setCartExpanded(false); void send(text); }} />
     </main>

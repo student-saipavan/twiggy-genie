@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test, type TestContext } from 'node:test';
 import { configuredInterpreter } from '../apps/api/genie/model.js';
-import type { GenieCart, GenieEvent, GenieOrder, GeniePreview } from '../src/genie-events.js';
+import type { GenieCart, GenieEvent, GenieHistory, GenieOrder, GeniePreview } from '../src/genie-events.js';
 import { expectError, post, withServer } from './support/api.js';
 
 async function fixture(t: TestContext, config?: Parameters<typeof withServer>[0]) {
@@ -40,6 +40,11 @@ async function fixture(t: TestContext, config?: Parameters<typeof withServer>[0]
         const response = await fetch(`${baseUrl}/genie/cart`, { headers });
         assert.equal(response.status, 200, await response.clone().text());
         return await response.json() as GenieCart;
+      },
+      async history() {
+        const response = await fetch(`${baseUrl}/genie/history`, { headers });
+        assert.equal(response.status, 200, await response.clone().text());
+        return await response.json() as GenieHistory;
       },
       async seedCart(quantity: number, dish_id = 'D0084') {
         const response = await post(baseUrl, '/cart/items', { dish_id, quantity }, headers);
@@ -135,6 +140,51 @@ test('Genie applies “I don’t want peanuts” as an allergen restriction', as
   assert.equal(cart.items.length, 1);
   assert(cart.items.every(({ dish }) => dish.veg_type === 'veg' && dish.spice_level >= 3 && !dish.allergens.includes('peanut')));
   assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
+});
+
+test('chat history restores only the signed-in user’s turns, valid preview, and current order', async (t) => {
+  let now = Date.now();
+  const { user, baseUrl } = await fixture(t, { orderClock: () => new Date(now) });
+  const shopper = await user();
+  const other = await user();
+  const emptyHistory = { turns: [], preview: null, busy: false };
+  await expectError(await fetch(`${baseUrl}/genie/history`), 401, 'AUTH_REQUIRED');
+  assert.deepEqual(await shopper.history(), emptyHistory);
+
+  const request = 'Order Veg Dum Biryani from Royal Corner 4 under ₹300';
+  const events = await shopper.send(request);
+  const before = await shopper.history();
+  assert.equal(before.busy, false);
+  assert.deepEqual(before.turns.map((turn) => turn.user), [request]);
+  assert.equal(before.turns[0].assistant, text(events));
+  assert(before.turns[0].tools.some((tool) => tool.name === 'preview_order' && tool.status === 'done'));
+  assert.deepEqual(before.preview, preview(events));
+  assert(!('confirmation_id' in before.preview!));
+  assert.deepEqual(await other.history(), emptyHistory);
+
+  assert(placed(await shopper.send('yes', before.preview?.approval_id)));
+  now += 5_000;
+  const after = await shopper.history();
+  assert.deepEqual(after.turns.map((turn) => turn.user), [request, 'yes']);
+  assert.equal(after.turns[1].order?.status, 'ACCEPTED');
+  assert.equal(after.preview, null);
+});
+
+test('chat history lets users review a fresh cart after a preview changes or expires', async (t) => {
+  let now = Date.now();
+  const { user } = await fixture(t, { orderClock: () => new Date(now) });
+  const shopper = await user();
+  await shopper.seedCart(1);
+  preview(await shopper.send('Review my cart'));
+  await shopper.seedCart(1);
+  assert.equal((await shopper.history()).preview, null);
+
+  const refreshed = preview(await shopper.send('Review my cart'));
+  assert.deepEqual((await shopper.history()).preview, refreshed);
+  now += 5 * 60_000;
+  const expired = await shopper.history();
+  assert.equal(expired.preview, null);
+  assert.equal(expired.turns.length, 2);
 });
 
 test('one clarifying question, quantity edits and a milder swap produce fresh previews', async (t) => {

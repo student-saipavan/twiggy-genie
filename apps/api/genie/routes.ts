@@ -2,11 +2,11 @@ import express from 'express';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { PrismaClient } from '../../../src/generated/prisma/client.js';
-import { isFinalOrderStatus, type GenieEvent } from '../../../src/genie-events.js';
+import { applyGenieEvent, isFinalOrderStatus, type GenieEvent, type GenieTurn } from '../../../src/genie-events.js';
 import { accountMcpAuthorization } from '../accounts/sessions.js';
 import { orderId, trackOrder, type OrderClock } from '../commerce/orders.js';
 import { accepted, ApiError, apiErrors, authenticated, jsonBody, noStore, requireJson, requireOrigin } from '../http.js';
-import { claimConversation } from './conversation.js';
+import { claimConversation, conversationHistory } from './conversation.js';
 import { genieMcp } from './mcp-client.js';
 import type { GenieInterpreter } from './model.js';
 import { runGenieTurn } from './turn.js';
@@ -34,6 +34,10 @@ export function genieRoutes(db: PrismaClient, options: {
     } finally {
       await client.close();
     }
+  });
+
+  router.get('/history', async (request, response) => {
+    response.json(await conversationHistory(db, await authenticated(db, request), options.clock));
   });
 
   router.get('/orders/:id/events', requireOrigin(options.webOrigins), async (request, response) => {
@@ -85,7 +89,9 @@ export function genieRoutes(db: PrismaClient, options: {
     const onClose = () => disconnect.abort();
     response.once('close', onClose);
     const signal = AbortSignal.any([disconnect.signal, AbortSignal.timeout(55_000)]);
+    let turn: GenieTurn = { user: input.text, assistant: '', tools: [] };
     const emit = (event: GenieEvent) => {
+      turn = applyGenieEvent(turn, event);
       if (!disconnect.signal.aborted && !response.writableEnded) response.write(`${JSON.stringify(event)}\n`);
     };
     const client = connect(request, signal, emit);
@@ -101,7 +107,11 @@ export function genieRoutes(db: PrismaClient, options: {
       }
     } finally {
       try {
-        await conversation.release();
+        if (disconnect.signal.aborted) {
+          turn.error ??= 'The reply was interrupted. Review your cart before continuing.';
+          turn.tools = turn.tools.map((tool) => tool.status === 'running' ? { ...tool, status: 'error' } : tool);
+        }
+        await conversation.release(turn);
       } catch (error) {
         console.error('Twiggy Genie could not save the conversation', { kind: error instanceof Error ? error.name : 'UnknownError' });
         emit({ type: 'preview', preview: null });

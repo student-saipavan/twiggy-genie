@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { PrismaClient } from '../../../src/generated/prisma/client.js';
+import { Prisma, type PrismaClient } from '../../../src/generated/prisma/client.js';
+import type { GenieHistory, GenieTurn } from '../../../src/genie-events.js';
+import type { AccountSession } from '../accounts/sessions.js';
+import { orderView } from '../commerce/order-simulator.js';
+import { readOrderPreview, type OrderClock } from '../commerce/orders.js';
 import { ApiError } from '../http.js';
 import { foodRequest } from './intent.js';
 
@@ -17,6 +21,34 @@ const conversationSchema = z.strictObject({
 
 export type GenieConversation = z.output<typeof conversationSchema>;
 
+export async function conversationHistory(db: PrismaClient, session: AccountSession, clock: OrderClock): Promise<GenieHistory> {
+  const userId = session.user.id;
+  const record = await db.$transaction((tx) => tx.genieConversation.findUnique({
+    where: { userId },
+    select: { context: true, leaseExpiresAt: true, turns: { orderBy: { id: 'asc' }, select: { id: true, content: true } } },
+  }), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  if (!record) return { turns: [], preview: null, busy: false };
+  if (record.leaseExpiresAt && record.leaseExpiresAt > new Date()) return { turns: [], preview: null, busy: true };
+
+  const turns = record.turns.map(({ id, content }) => ({ ...(content as GenieTurn), id }));
+  const orderIds = [...new Set(turns.flatMap(({ order }) => order ? [order.id] : []))];
+  const { pending } = conversationSchema.parse(record.context);
+  const [orders, activePreview] = await Promise.all([
+    orderIds.length ? db.order.findMany({ where: { id: { in: orderIds }, userId } }) : [],
+    pending && Date.parse(pending.expiresAt) > clock().getTime() ? readOrderPreview(db, session, pending.confirmationId, clock) : null,
+  ]);
+  const now = clock();
+  const latestOrders = new Map(orders.map((order) => [order.id, orderView(order, now)]));
+  for (const turn of turns) {
+    if (turn.order) turn.order = latestOrders.get(turn.order.id) ?? turn.order;
+  }
+  if (activePreview && pending) {
+    const { confirmation_id: _confirmationId, ...preview } = activePreview.preview;
+    return { turns, preview: { ...preview, approval_id: pending.approvalId, approval_step: activePreview.secondApproval ? 'second' : 'first' }, busy: false };
+  }
+  return { turns, preview: null, busy: false };
+}
+
 export async function claimConversation(db: PrismaClient, userId: string) {
   await db.genieConversation.createMany({ data: { userId }, skipDuplicates: true });
   const now = new Date();
@@ -30,10 +62,14 @@ export async function claimConversation(db: PrismaClient, userId: string) {
 
   return {
     state,
-    async release() {
-      await db.genieConversation.updateMany({
-        where: { userId, leaseId },
-        data: { context: conversationSchema.parse(state), leaseId: null, leaseExpiresAt: null },
+    async release(turn: GenieTurn) {
+      await db.$transaction(async (tx) => {
+        const released = await tx.genieConversation.updateMany({
+          where: { userId, leaseId },
+          data: { context: conversationSchema.parse(state), leaseId: null, leaseExpiresAt: null },
+        });
+        if (!released.count) throw new ApiError(409, 'GENIE_BUSY', 'This conversation changed. Refresh it before trying again.');
+        await tx.genieTurn.create({ data: { userId, content: turn } });
       });
     },
   };

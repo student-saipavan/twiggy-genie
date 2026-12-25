@@ -34,6 +34,14 @@ function staleConfirmation() {
   return new ApiError(409, 'CONFIRMATION_STALE', 'Your cart or checkout details changed. Review a fresh preview.');
 }
 
+async function recheckQuote(db: Prisma.TransactionClient, session: AccountSession, confirmation: { cartVersion: number; quote: Prisma.JsonValue }) {
+  const cart = await readCartSnapshot(db, session);
+  if (cart.view.version !== confirmation.cartVersion) throw staleConfirmation();
+  const quote = quoteCart(cart);
+  if (!isDeepStrictEqual(quoteSchema.parse(confirmation.quote), quote)) throw staleConfirmation();
+  return quote;
+}
+
 export async function previewOrder(db: PrismaClient, session: AccountSession, input: z.output<typeof previewInput>, clock: OrderClock) {
   return db.$transaction(async (tx) => {
     const cart = await readCartSnapshot(tx, session);
@@ -51,6 +59,21 @@ export async function previewOrder(db: PrismaClient, session: AccountSession, in
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
+export async function readOrderPreview(db: PrismaClient, session: AccountSession, id: string, clock: OrderClock) {
+  try {
+    return await db.$transaction(async (tx) => {
+      const confirmation = await tx.orderConfirmation.findUnique({ where: { id, userId: session.user.id } });
+      if (!confirmation || confirmation.expiresAt <= clock()) return null;
+      const quote = await recheckQuote(tx, session, confirmation);
+      if (confirmation.expiresAt <= clock()) return null;
+      return { preview: confirmationView(confirmation, quote), secondApproval: confirmation.secondApproval };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  } catch (error) {
+    if (error instanceof ApiError) return null;
+    throw error;
+  }
+}
+
 export async function placeOrder(db: PrismaClient, session: AccountSession, input: z.output<typeof placeInput>, clock: OrderClock) {
   const userId = session.user.id;
   try {
@@ -61,10 +84,7 @@ export async function placeOrder(db: PrismaClient, session: AccountSession, inpu
       const expired = new ApiError(409, 'CONFIRMATION_EXPIRED', 'Your preview expired. Review a fresh preview.');
       if (confirmation.expiresAt <= clock()) throw expired;
 
-      const cart = await readCartSnapshot(tx, session);
-      if (cart.view.version !== confirmation.cartVersion) throw staleConfirmation();
-      const quote = quoteCart(cart);
-      if (!isDeepStrictEqual(quoteSchema.parse(confirmation.quote), quote)) throw staleConfirmation();
+      const quote = await recheckQuote(tx, session, confirmation);
       const now = clock();
       if (confirmation.expiresAt <= now) throw expired;
 

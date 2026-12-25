@@ -45,7 +45,7 @@ The Blueprint uses Render's free demo plans. The web service can sleep when idle
 
 ## Order with Genie
 
-Try “Find something spicy under ₹300” to see dishes, or “Order a vegetarian biryani” to add a match to your cart. Follow up with “make it two” or “swap the biryani for something less spicy.” Each checkout preview shows the items, total, and available ETA. Reply **yes** to approve it. Totals above ₹2,000 require a second **yes** after Genie shows the amount again.
+Try “Find something spicy under ₹300” or “I want spicy food under ₹500” to see options. Choose **Add** or say “Add option 1” to add a dish to your cart. An explicit “Order a vegetarian biryani” prepares a cart preview directly. Follow up with “make it two” or “swap the biryani for something less spicy.” Each checkout preview shows the items, total, and available ETA. Reply **yes** to approve it. Totals above ₹2,000 require a second **yes** after Genie shows the amount again.
 
 After you place an order, its card in the chat updates automatically from Placed through Delivered. If you cancel the order before preparation starts, the card updates to Cancelled.
 

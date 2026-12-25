@@ -300,6 +300,29 @@ test('suggestions can be selected across turns, while an incompatible request le
   assert(picked.total_paise < 30_000);
 });
 
+test('a broad “I want” request offers dishes before changing the cart', async (t) => {
+  const { user } = await fixture(t);
+  const shopper = await user({ allergens: ['egg', 'peanuts'] });
+  const emptyCart = await shopper.cart();
+  const events = await shopper.send('I want spicy food under ₹500');
+  const options = events.find((event) => event.type === 'suggestions');
+  assert(options && options.suggestions.length >= 2, JSON.stringify(events));
+  assert(options.suggestions.every((dish) => dish.price_paise < 50_000 && dish.spice_level >= 3
+    && dish.veg_type === 'veg' && !dish.allergens.some((allergen) => ['egg', 'peanut'].includes(allergen))));
+  assert(!events.some((event) => event.type === 'tool' && ['add_to_cart', 'preview_order'].includes(event.name)));
+  assert.deepEqual(await shopper.cart(), emptyCart);
+
+  assert(!placed(await shopper.send('yes')));
+  assert.deepEqual(await shopper.cart(), emptyCart);
+  const selected = await shopper.send('Add option 2');
+  assert(used(selected, 'add_to_cart'));
+  assert(!placed(selected));
+  const quote = preview(selected);
+  assert.equal(quote.items[0].dish_id, options.suggestions[1].dish_id);
+  assert.equal((await shopper.cart()).constraints.max_total_paise, 49_999);
+  assert(placed(await shopper.send('yes', quote.approval_id)));
+});
+
 test('a missing named restaurant is identified without switching restaurants or changing the cart', async (t) => {
   const { user, db } = await fixture(t);
   const shopper = await user({ city: 'Bengaluru', diet: 'nonveg', allergens: ['peanut'] });
@@ -358,15 +381,19 @@ test('the configured interpreter can suggest a dish while explicit limits and ap
     }),
   });
   const shopper = await user();
+  const browsed = await shopper.send('I want spicy food under ₹500');
+  assert(browsed.some((event) => event.type === 'suggestions'));
+  assert.deepEqual((await shopper.cart()).items, []);
+
   const first = await shopper.send('I would love a meal under ₹300, no peanuts');
   const quote = preview(first);
   assert(quote.total_paise < 30_000);
   assert.deepEqual(first.at(-1), { type: 'done', usage: { input_tokens: 120, output_tokens: 18 } });
-  assert.equal(requests.length, 1);
-  assert.deepEqual(requests[0].messages.filter(({ role }) => role === 'user').map(({ content }) => content),
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1].messages.filter(({ role }) => role === 'user').map(({ content }) => content),
     ['I would love a meal under ₹300, no peanuts']);
   assert.deepEqual((await shopper.cart()).constraints.exclude_allergens, ['peanut']);
   assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
   assert(placed(await shopper.send('yes', quote.approval_id)));
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
 });

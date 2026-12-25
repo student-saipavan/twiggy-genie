@@ -134,8 +134,9 @@ export async function runGenieTurn(input: {
     try {
       const interpreted = await options.interpret(message, explicit, options.signal);
       usage = interpreted.usage;
-      if (interpreted.plan.kind !== 'clarify' || plan.kind === 'clarify') {
-        if (plan.kind === 'find' && !plan.add && interpreted.plan.kind === 'find') interpreted.plan.add = false;
+      if (plan.kind === 'find' && !plan.add) {
+        if (interpreted.plan.kind === 'find') plan = { ...interpreted.plan, add: false };
+      } else if (interpreted.plan.kind !== 'clarify' || plan.kind === 'clarify') {
         plan = interpreted.plan;
       }
     } catch (error) {

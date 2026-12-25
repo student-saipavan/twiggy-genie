@@ -145,8 +145,10 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
   if (!from && !cuisine && !/[a-z]{2}/i.test(query) && !Object.keys(cartRestrictions(food)).length
       && food.min_spice_level === undefined && food.max_spice_level === undefined) return { kind: 'clarify' };
   if (!from && !cuisine && /^(?:hi|hey|hello|what can you do|thanks|thank you|okay|ok|order|anything good)$/i.test(query)) return { kind: 'clarify' };
+  const asksForOptions = /^(?:find|show|suggest|recommend|what.*(?:available|options)|browse)\b/i.test(normalized)
+    || (/^i\s+want\b/i.test(normalized) && (!query || cuisine !== undefined));
   return {
-    kind: 'find', add: !/^(?:find|show|suggest|recommend|what.*(?:available|options)|browse)\b/i.test(normalized),
+    kind: 'find', add: !asksForOptions,
     food: { ...food, ...(from ? { restaurant: foodName(from[1]).slice(0, 100) } : {}),
       ...(cuisine ? { cuisine } : /[\p{L}]{2}/u.test(query) ? { query: query.slice(0, 100) } : {}) },
   };

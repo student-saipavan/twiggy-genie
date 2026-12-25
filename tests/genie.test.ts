@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test, type TestContext } from 'node:test';
 import { configuredInterpreter } from '../apps/api/genie/model.js';
-import type { GenieCart, GenieEvent, GeniePreview } from '../src/genie-events.js';
+import type { GenieCart, GenieEvent, GenieOrder, GeniePreview } from '../src/genie-events.js';
 import { expectError, post, withServer } from './support/api.js';
 
 async function fixture(t: TestContext, config?: Parameters<typeof withServer>[0]) {
@@ -45,6 +45,9 @@ async function fixture(t: TestContext, config?: Parameters<typeof withServer>[0]
         const response = await post(baseUrl, '/cart/items', { dish_id, quantity }, headers);
         assert.equal(response.status, 200, await response.text());
       },
+      orderUpdates(id: string, signal?: AbortSignal) {
+        return fetch(`${baseUrl}/genie/orders/${id}/events`, { headers, signal });
+      },
     };
   }
 
@@ -67,6 +70,28 @@ function text(events: GenieEvent[]) {
 
 function used(events: GenieEvent[], name: string) {
   return events.some((event) => event.type === 'tool' && event.name === name && event.status === 'done');
+}
+
+async function* readOrderUpdates(response: Response) {
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('Content-Type') ?? '', /^text\/event-stream/);
+  assert(response.body);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let remainder = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const lines = (remainder + value).split('\n');
+      remainder = lines.pop() ?? '';
+      for (const line of lines) {
+        if (line.startsWith('data: ')) yield JSON.parse(line.slice(6)) as GenieOrder;
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 
 test('Genie streams MCP search, cart and preview for a spicy vegetarian request with hard limits', async (t) => {
@@ -95,6 +120,21 @@ test('Genie streams MCP search, cart and preview for a spicy vegetarian request 
   assert(used(approved, 'place_order'));
   assert.deepEqual((await shopper.cart()).items, []);
   assert(!placed(await shopper.send('yes', quote.approval_id)));
+});
+
+test('Genie applies “I don’t want peanuts” as an allergen restriction', async (t) => {
+  const { user, db } = await fixture(t);
+  const shopper = await user({ city: 'Bengaluru' });
+  const events = await shopper.send('Order something spicy under ₹300 that arrives in 30 minutes. I’m vegetarian, and I don’t want peanuts.');
+
+  const quote = preview(events);
+  assert(quote.total_paise < 30_000);
+  assert(quote.eta_minutes !== null && quote.eta_minutes <= 30);
+  const cart = await shopper.cart();
+  assert.deepEqual(cart.constraints.exclude_allergens, ['peanut']);
+  assert.equal(cart.items.length, 1);
+  assert(cart.items.every(({ dish }) => dish.veg_type === 'veg' && dish.spice_level >= 3 && !dish.allergens.includes('peanut')));
+  assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
 });
 
 test('one clarifying question, quantity edits and a milder swap produce fresh previews', async (t) => {
@@ -137,6 +177,62 @@ test('a high-value preview requires two approvals bound to separate turns and to
   assert.equal(await db.order.count({ where: { userId: owner.id } }), 0);
   assert(placed(await owner.send('yes', second.approval_id)));
   assert.equal(await db.order.count({ where: { userId: owner.id } }), 1);
+});
+
+test('live order updates are owner-only and stream every stage through delivery', async (t) => {
+  let now = Date.now();
+  const { user, baseUrl } = await fixture(t, { orderClock: () => new Date(now) });
+  const shopper = await user();
+  const other = await user();
+  await shopper.seedCart(1);
+  const quote = preview(await shopper.send('Review my cart'));
+  const confirmed = placed(await shopper.send('yes', quote.approval_id));
+  assert(confirmed?.type === 'order');
+  const { order } = confirmed;
+  await expectError(await fetch(`${baseUrl}/genie/orders/${order.id}/events`), 401, 'AUTH_REQUIRED');
+  await expectError(await other.orderUpdates(order.id), 404, 'ORDER_NOT_FOUND');
+
+  const response = await shopper.orderUpdates(order.id, AbortSignal.timeout(12_000));
+  const updates = readOrderUpdates(response);
+  try {
+    assert.equal((await updates.next()).value?.status, 'PLACED');
+    const stages = [
+      ['ACCEPTED', 5], ['PREPARING', 5], ['OUT_FOR_DELIVERY', Math.max(5, order.prep_minutes)],
+      ['DELIVERED', Math.max(5, order.travel_minutes ?? 20)],
+    ] as const;
+    for (const [status, seconds] of stages) {
+      now += seconds * 1_000;
+      const event = (await updates.next()).value;
+      assert.equal(event?.id, order.id);
+      assert.equal(event.status, status);
+    }
+    assert.equal((await updates.next()).done, true);
+  } finally {
+    await updates.return(undefined);
+  }
+});
+
+test('live tracking sends the cancellation and closes the stream', async (t) => {
+  const now = new Date();
+  const { user } = await fixture(t, { orderClock: () => now });
+  const shopper = await user();
+  await shopper.seedCart(1);
+  const quote = preview(await shopper.send('Review my cart'));
+  const confirmed = placed(await shopper.send('yes', quote.approval_id));
+  assert(confirmed?.type === 'order');
+
+  const response = await shopper.orderUpdates(confirmed.order.id, AbortSignal.timeout(6_000));
+  const updates = readOrderUpdates(response);
+  try {
+    assert.equal((await updates.next()).value?.status, 'PLACED');
+    assert(used(await shopper.send('Cancel my order'), 'cancel_order'));
+    const cancelled = (await updates.next()).value;
+    assert.equal(cancelled?.status, 'CANCELLED');
+    assert.equal(cancelled.can_cancel, false);
+    assert.equal((await updates.next()).done, true);
+  } finally {
+    await updates.return(undefined);
+  }
 });
 
 test('suggestions can be selected across turns, while an incompatible request leaves the cart untouched', async (t) => {

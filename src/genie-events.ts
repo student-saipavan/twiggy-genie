@@ -3,6 +3,10 @@ import type { cartOutput, orderOutput, previewOutput } from '../apps/api/mcp/sch
 
 export type GenieCart = output<typeof cartOutput>;
 export type GenieOrder = output<typeof orderOutput>;
+export function isFinalOrderStatus(status: GenieOrder['status']) {
+  return status === 'DELIVERED' || status === 'CANCELLED';
+}
+
 export type GeniePreview = Omit<output<typeof previewOutput>, 'confirmation_id'> & {
   approval_id: string;
   approval_step: 'first' | 'second';

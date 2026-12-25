@@ -1,9 +1,10 @@
 import express from 'express';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { PrismaClient } from '../../../src/generated/prisma/client.js';
-import type { GenieEvent } from '../../../src/genie-events.js';
+import { isFinalOrderStatus, type GenieEvent } from '../../../src/genie-events.js';
 import { accountMcpAuthorization } from '../accounts/sessions.js';
-import type { OrderClock } from '../commerce/orders.js';
+import { orderId, trackOrder, type OrderClock } from '../commerce/orders.js';
 import { accepted, ApiError, apiErrors, authenticated, jsonBody, noStore, requireJson, requireOrigin } from '../http.js';
 import { claimConversation } from './conversation.js';
 import { genieMcp } from './mcp-client.js';
@@ -32,6 +33,47 @@ export function genieRoutes(db: PrismaClient, options: {
       response.json(await client.call('view_cart'));
     } finally {
       await client.close();
+    }
+  });
+
+  router.get('/orders/:id/events', requireOrigin(options.webOrigins), async (request, response) => {
+    const session = await authenticated(db, request);
+    const id = accepted(orderId, request.params.id);
+    let order = await trackOrder(db, session, id, options.clock);
+    if (response.destroyed) return;
+
+    const disconnect = new AbortController();
+    const onClose = () => disconnect.abort();
+    response.once('close', onClose);
+    const signal = AbortSignal.any([disconnect.signal, AbortSignal.timeout(55_000)]);
+    response.set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
+    response.flushHeaders();
+
+    try {
+      response.write(`retry: 1000\ndata: ${JSON.stringify(order)}\n\n`);
+      let lastWriteAt = Date.now();
+      while (!isFinalOrderStatus(order.status) && !signal.aborted) {
+        await delay(1_000, undefined, { signal });
+        const next = await trackOrder(db, session, id, options.clock);
+        if (signal.aborted) break;
+        if (next.status !== order.status) {
+          await authenticated(db, request);
+          if (signal.aborted) break;
+          order = next;
+          response.write(`data: ${JSON.stringify(order)}\n\n`);
+          lastWriteAt = Date.now();
+        } else if (Date.now() - lastWriteAt >= 15_000) {
+          response.write(': keep-alive\n\n');
+          lastWriteAt = Date.now();
+        }
+      }
+    } catch (error) {
+      if (!signal.aborted && !(error instanceof ApiError)) {
+        console.warn('Genie order updates were interrupted', { kind: error instanceof Error ? error.name : 'UnknownError' });
+      }
+    } finally {
+      response.off('close', onClose);
+      if (!response.destroyed) response.end();
     }
   });
 

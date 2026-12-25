@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import {
-  formatPaise, type GenieCart, type GenieEvent, type GenieOrder, type GeniePreview, type GenieSuggestion, type GenieTool,
+  formatPaise, isFinalOrderStatus, type GenieCart, type GenieEvent, type GenieOrder, type GeniePreview, type GenieSuggestion, type GenieTool,
 } from '../../../src/genie-events';
 import { allergenLabels, dietLabels, type ProfileView } from '../../../src/profile-options';
 
 type ToolEvent = Extract<GenieEvent, { type: 'tool' }>;
 type Turn = { id: number; user: string; assistant: string; tools: ToolEvent[]; suggestions?: GenieSuggestion[]; order?: GenieOrder; error?: string };
+type OrderUpdate = { order: GenieOrder; trackingUnavailable?: boolean };
 
 const toolNames: Record<GenieTool, string> = {
   search_restaurants: 'Search restaurants', get_menu: 'Read menu', add_to_cart: 'Update cart', view_cart: 'Read cart',
@@ -15,6 +16,11 @@ const toolNames: Record<GenieTool, string> = {
 };
 const prompts = ['Find something spicy under ₹300', 'Show vegetarian options', 'Find a dessert under ₹150'];
 const dishDiet = { veg: 'Vegetarian', egg: 'Contains egg', nonveg: 'Non-vegetarian' };
+const orderStages = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
+const orderLabels: Record<GenieOrder['status'], string> = {
+  PLACED: 'Placed', ACCEPTED: 'Accepted', PREPARING: 'Preparing', OUT_FOR_DELIVERY: 'Out for delivery',
+  DELIVERED: 'Delivered', CANCELLED: 'Cancelled',
+};
 
 function allergenName(value: string) {
   return allergenLabels[value as keyof typeof allergenLabels] ?? value.replaceAll('_', ' ');
@@ -70,6 +76,25 @@ function Preview({ preview, busy, send, sectionRef }: {
         <button type="button" className="primary" disabled={busy} onClick={() => send('yes')}>{second ? 'Yes, confirm again' : 'Yes, confirm preview'}</button>
         <button type="button" className="secondary" disabled={busy} onClick={() => send('not yet')}>Not yet</button>
       </div>
+    </section>
+  );
+}
+
+function OrderCard({ order, trackingUnavailable }: OrderUpdate) {
+  return (
+    <section className="genie-order" aria-label="Order tracking">
+      <strong role="status">{orderLabels[order.status]}</strong>
+      <span>{order.restaurant.name} · {formatPaise(order.total_paise)}</span>
+      {order.status !== 'CANCELLED' && (
+        <ol className="order-progress" aria-label="Delivery progress">{orderStages.map((stage) => (
+          <li key={stage} aria-current={order.status === stage ? 'step' : undefined}
+            data-reached={order.history.some(({ status }) => status === stage)}>{orderLabels[stage]}</li>
+        ))}</ol>
+      )}
+      {!isFinalOrderStatus(order.status) && <span className="order-tracking-note">
+        {trackingUnavailable ? 'Live updates paused. Ask Genie to track your order.' : 'Updates automatically'}
+      </span>}
+      <span className="order-id">Order {order.id}</span>
     </section>
   );
 }
@@ -143,7 +168,9 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
   const [preview, setPreview] = useState<GeniePreview | null>(null);
   const [cartExpanded, setCartExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [orderUpdates, setOrderUpdates] = useState<Partial<Record<string, OrderUpdate>>>({});
   const stream = useRef<AbortController | null>(null);
+  const orderStreams = useRef(new Map<string, EventSource>());
   const cartRefresh = useRef<AbortController | null>(null);
   const nextTurn = useRef(0);
   const scrollArea = useRef<HTMLDivElement>(null);
@@ -151,9 +178,14 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
   const previewSection = useRef<HTMLElement>(null);
   const profileKey = JSON.stringify(profile);
 
-  useEffect(() => () => {
-    stream.current?.abort();
-    cartRefresh.current?.abort();
+  useEffect(() => {
+    const subscriptions = orderStreams.current;
+    return () => {
+      stream.current?.abort();
+      cartRefresh.current?.abort();
+      subscriptions.forEach((source) => source.close());
+      subscriptions.clear();
+    };
   }, []);
 
   useEffect(() => {
@@ -184,6 +216,35 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
     observer.observe(thread);
     return () => observer.disconnect();
   }, [turns, preview]);
+
+  function updateOrder(order: GenieOrder) {
+    const { id } = order;
+    if (isFinalOrderStatus(order.status)) {
+      orderStreams.current.get(id)?.close();
+      orderStreams.current.delete(id);
+    }
+    setOrderUpdates((updates) => {
+      const previous = updates[id]?.order;
+      return previous && previous.history.length > order.history.length ? updates : { ...updates, [id]: { order } };
+    });
+  }
+
+  function followOrder(order: GenieOrder) {
+    updateOrder(order);
+    const { id } = order;
+    if (isFinalOrderStatus(order.status) || orderStreams.current.has(id)) return;
+
+    const source = new EventSource(`/api/genie/orders/${encodeURIComponent(id)}/events`);
+    orderStreams.current.set(id, source);
+    source.onmessage = (event) => {
+      if (orderStreams.current.get(id) === source) updateOrder(JSON.parse(event.data) as GenieOrder);
+    };
+    source.onerror = () => {
+      if (orderStreams.current.get(id) !== source || source.readyState !== EventSource.CLOSED) return;
+      orderStreams.current.delete(id);
+      setOrderUpdates((updates) => ({ ...updates, [id]: { order: updates[id]?.order ?? order, trackingUnavailable: true } }));
+    };
+  }
 
   async function send(message: string) {
     const text = message.trim();
@@ -217,7 +278,10 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
         if (event.type === 'cart') { setCart(event.cart); setCartError(null); }
         if (event.type === 'preview') setPreview(event.preview);
         if (event.type === 'suggestions') update((turn) => ({ ...turn, suggestions: event.suggestions }));
-        if (event.type === 'order') update((turn) => ({ ...turn, order: event.order }));
+        if (event.type === 'order') {
+          followOrder(event.order);
+          update((turn) => ({ ...turn, order: event.order }));
+        }
         if (event.type === 'error') update((turn) => ({ ...turn, error: event.message }));
       });
     } catch (error) {
@@ -305,11 +369,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
                   </div>
                 </div>
               ))}</div>}
-              {turn.order && <div className="genie-order">
-                <strong>{turn.order.status.toLowerCase().replaceAll('_', ' ')}</strong>
-                <span>{turn.order.restaurant.name} · {formatPaise(turn.order.total_paise)}</span>
-                <span className="order-id">Order {turn.order.id}</span>
-              </div>}
+              {turn.order && <OrderCard {...(orderUpdates[turn.order.id] ?? { order: turn.order })} />}
             </article>
           ))}
           {preview && <Preview preview={preview} busy={busy} sectionRef={previewSection} send={(text) => void send(text)} />}

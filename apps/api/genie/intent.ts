@@ -53,7 +53,8 @@ const etaPattern = /\b(?:within|in|under|by|less than|at most)?\s*(\d{1,4})\s*(?
 const knownAllergen = /\b(?:tree nuts?|peanuts?|groundnuts?|nuts?|dairy|milk|eggs?|gluten|shellfish|prawns?|shrimp|crabs?|soy(?:a|beans?)?)\b/gi;
 const restrictionPhrase = /\b(?:allergic to|allerg(?:y|ies)\s*(?:to|:)|without|avoid|no)\s+([^,.!?;]+?)(?=\s+(?:under|within|that|because|in \d|and i|i am|i'm|i’m|please)\b|[,.!?;]|$)/gi;
 const allergenListPhrase = new RegExp(
-  '\\b(?:allergic to|allerg(?:y|ies)\\s*(?:to|:)|without|avoid|no)\\s+(' + knownAllergen.source +
+  /\b(?:allergic to|allerg(?:y|ies)\s*(?:to|:)|without|avoid|no|(?:and\s+)?i\s+(?:don['’]t|do not)\s+want)\s+/.source +
+  '(' + knownAllergen.source +
   '(?:(?:,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)' + knownAllergen.source + ')*)', 'gi',
 );
 const allergenSynonyms: Record<string, string> = { prawn: 'shellfish', prawns: 'shellfish', shrimp: 'shellfish', crab: 'shellfish', crabs: 'shellfish' };
@@ -127,11 +128,12 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
   const remove = normalized.match(/^remove\s+(?:the\s+)?(.+)$/i);
   if (remove) return { kind: 'remove', target: /^(?:it|that|that one)$/i.test(remove[1]) ? undefined : remove[1] };
 
-  const from = normalized.match(/\bfrom\s+([^,.!?]+?)(?=\s+(?:please|under|within|that|for \d)\b|[,!?]|$)/i);
+  const foodText = normalized.replace(allergenListPhrase, '');
+  const from = foodText.match(/\bfrom\s+([^,.!?]+?)(?=\s+(?:please|under|within|that|for \d)\b|[,!?]|$)/i);
   const countPrefix = normalized.match(new RegExp('^(?:(?:please )?(?:order|add|get me|i want|i.d like|give me)\\s+)?' + countPattern + '\\s+(?=[\\p{L}])', 'iu'));
   const countSuffix = normalized.match(new RegExp('\\bfor\\s+' + countPattern + '\\s*$', 'i'));
   food.quantity = count(countPrefix?.[1] ?? countSuffix?.[1]);
-  let description = normalized.replace(allergenListPhrase, '').replace(restrictionPhrase, '').replace(moneyPattern, '').replace(etaPattern, '');
+  let description = foodText.replace(restrictionPhrase, '').replace(moneyPattern, '').replace(etaPattern, '');
   if (from) description = description.replace(from[0], '');
   if (countPrefix) description = description.replace(countPrefix[0], '');
   if (countSuffix) description = description.replace(countSuffix[0], '');

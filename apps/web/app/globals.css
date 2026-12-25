@@ -108,8 +108,12 @@ form { display: grid; gap: 1rem; }
 .dish-option { display: flex; justify-content: space-between; align-items: start; gap: .75rem; padding: .75rem; border: 1px solid var(--line); border-radius: .65rem; }
 .dish-option p { color: var(--quiet); font-size: .83rem; }
 .dish-option > div:last-child { display: grid; justify-items: end; gap: .3rem; }
-.genie-order { display: grid; gap: .15rem; padding: .65rem .8rem; background: var(--accent-soft); border-radius: .6rem; max-width: 100%; }
-.genie-order strong { text-transform: capitalize; }
+.genie-order { display: grid; gap: .2rem; padding: .65rem .8rem; background: var(--accent-soft); border-radius: .6rem; max-width: 100%; }
+.order-progress { display: flex; flex-wrap: wrap; gap: .25rem; margin: .3rem 0; padding: 0; list-style: none; }
+.order-progress li { padding: .15rem .4rem; border: 1px solid transparent; border-radius: .35rem; color: var(--quiet); font-size: .76rem; }
+.order-progress li[data-reached="true"] { color: var(--text); background: var(--surface); }
+.order-progress li[aria-current="step"] { border-color: var(--accent); font-weight: 650; }
+.order-tracking-note { color: var(--quiet); font-size: .8rem; }
 .order-id { color: var(--quiet); font-size: .76rem; overflow-wrap: anywhere; }
 .genie-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .55rem; border-top: 1px solid var(--line); padding: .85rem clamp(1rem, 3vw, 1.7rem); }
 .genie-composer-field { display: grid; gap: .35rem; }

@@ -47,9 +47,13 @@ The Blueprint uses Render's free demo plans. The web service can sleep when idle
 
 Try “Find something spicy under ₹300” to see dishes, or “Order a vegetarian biryani” to add a match to your cart. Follow up with “make it two” or “swap the biryani for something less spicy.” Each checkout preview shows the items, total, and available ETA. Reply **yes** to approve it. Totals above ₹2,000 require a second **yes** after Genie shows the amount again.
 
+After you place an order, its card in the chat updates automatically from Placed through Delivered. If you cancel the order before preparation starts, the card updates to Cancelled.
+
 Genie can handle common ordering phrases with its local interpreter. For broader phrasing, set `GENIE_MODEL` and `GENIE_MODEL_API_KEY` in the API environment. Optionally set `GENIE_MODEL_BASE_URL` for a different OpenAI-compatible Chat Completions provider that supports function calls. The provider interprets the user's message. Cart updates and approvals are handled by Genie and the MCP server.
 
 `POST /api/genie/chat` accepts `{"text":"..."}` and streams newline-delimited JSON events. For an approval, also send the `approval_id` from the preview currently shown to the user. The API binds that ID to the account and exact preview stage. `GET /api/genie/cart` reads the cart using MCP. Both accept the web session cookie or an eval bearer token.
+
+`GET /api/genie/orders/:id/events` streams the current order status and subsequent changes as server-sent events. It accepts the web session cookie or an eval bearer token, checks order ownership, and ends after delivery or cancellation.
 
 ## Accounts and profiles
 
@@ -88,7 +92,7 @@ Run `npm run test:orders` against the same seeded test database. It verifies con
 
 Run `npm run test:mcp` to verify input and output schemas, bearer authentication, per-user isolation, and the checkout guardrails through the MCP transport.
 
-Run `npm run test:genie` to verify the streamed chat, budget and allergy filters, quantity edits, swaps, and both checkout approval stages through the live MCP transport.
+Run `npm run test:genie` to verify streamed chat, budget and allergy filters, quantity edits, swaps, checkout approval through MCP, and owner-only live updates through delivery or cancellation.
 
 ## Genie evaluation
 

@@ -1,6 +1,7 @@
 import express from 'express';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { accountRoutes } from './accounts/routes.js';
+import { adminRoutes } from './admin/routes.js';
 import { commerceRoutes } from './commerce/routes.js';
 import type { OrderClock } from './commerce/orders.js';
 import type { GenieInterpreter } from './genie/model.js';
@@ -28,6 +29,7 @@ export function createApp(db: PrismaClient, config: AppConfig = {}) {
     }
   });
   app.all('/mcp', noStore, mcpEndpoint(db, webOrigins, orderClock));
+  app.use('/api/admin', adminRoutes(db, { secureCookies, webOrigins, clock: orderClock }));
   app.use('/api/genie', genieRoutes(db, { webOrigins, clock: orderClock, interpret: config.interpretGenie }));
   app.use('/api', accountRoutes(db, { secureCookies, webOrigins }));
   app.use('/api', commerceRoutes(db, webOrigins, orderClock));

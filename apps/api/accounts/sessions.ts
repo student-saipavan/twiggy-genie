@@ -26,31 +26,37 @@ export function accountView(user: AccountRow): AccountView {
   return { id: user.id, email: user.email, profile: { address, city, diet, allergens, budget, ...location } };
 }
 
-const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+export const hashSessionToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+export function createSessionToken() {
+  const token = randomBytes(32).toString('base64url');
+  return { token, tokenHash: hashSessionToken(token) };
+}
 
 export function makeSession(kind: SessionKind, now = Date.now()) {
-  const token = randomBytes(32).toString('base64url');
+  const { token, tokenHash } = createSessionToken();
   return {
     token,
-    data: { tokenHash: tokenHash(token), kind, expiresAt: new Date(now + (kind === 'web' ? webSessionMs : bearerSessionMs)) },
+    data: { tokenHash, kind, expiresAt: new Date(now + (kind === 'web' ? webSessionMs : bearerSessionMs)) },
   };
 }
 
-function fromCookie(request: Request) {
-  const entry = request.headers.cookie?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${sessionCookie}=`));
-  return entry?.slice(sessionCookie.length + 1);
+export function readSessionCookie(request: Request, name: string) {
+  const entry = request.headers.cookie?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`));
+  const token = entry?.slice(name.length + 1);
+  return token && tokenPattern.test(token) ? token : undefined;
 }
 
 export function accountMcpAuthorization(request: Request) {
-  const token = fromCookie(request);
-  return request.headers.authorization ?? (token && tokenPattern.test(token) ? `Bearer ${token}` : undefined);
+  const token = readSessionCookie(request, sessionCookie);
+  return request.headers.authorization ?? (token ? `Bearer ${token}` : undefined);
 }
 
 async function lookupSession(db: PrismaClient, token?: string, kind?: SessionKind): Promise<AccountSession | null> {
   if (!token || !tokenPattern.test(token)) return null;
 
   const session = await db.authSession.findUnique({
-    where: { tokenHash: tokenHash(token) },
+    where: { tokenHash: hashSessionToken(token) },
     select: { kind: true, expiresAt: true, user: { select: accountSelect } },
   });
   if (!session || session.expiresAt <= new Date() || (kind && session.kind !== kind)) return null;
@@ -63,7 +69,7 @@ export function resolveBearerSession(db: PrismaClient, authorization?: string) {
 }
 
 export function resolveBrowserSession(db: PrismaClient, request: Request) {
-  return lookupSession(db, fromCookie(request), 'web');
+  return lookupSession(db, readSessionCookie(request, sessionCookie), 'web');
 }
 
 export async function resolveAccountSession(db: PrismaClient, request: Request) {
@@ -73,8 +79,8 @@ export async function resolveAccountSession(db: PrismaClient, request: Request) 
 }
 
 export async function revokeBrowserSession(db: PrismaClient, request: Request) {
-  const token = fromCookie(request);
-  if (token && tokenPattern.test(token)) {
-    await db.authSession.deleteMany({ where: { tokenHash: tokenHash(token), kind: 'web' } });
+  const token = readSessionCookie(request, sessionCookie);
+  if (token) {
+    await db.authSession.deleteMany({ where: { tokenHash: hashSessionToken(token), kind: 'web' } });
   }
 }

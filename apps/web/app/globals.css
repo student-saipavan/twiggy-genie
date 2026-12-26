@@ -18,10 +18,11 @@ body { margin: 0; color: var(--text); background: var(--background); line-height
 button, input, select, textarea { font: inherit; }
 button { min-height: 44px; cursor: pointer; }
 button:disabled { cursor: wait; opacity: .64; }
-:where(button, input, select, textarea, summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+:where(a, button, input, select, textarea, summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
 .shell { max-width: 65rem; margin-inline: auto; padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 3rem; }
 .masthead { min-height: 3rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.masthead a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 650; }
 .brand { font-weight: 750; font-size: 1.35rem; letter-spacing: -.035em; }
 .brand span { color: var(--accent); }
 .account-panel { width: min(100%, 36rem); margin: clamp(1rem, 5vw, 3rem) auto 0; padding: clamp(1.15rem, 4vw, 2.25rem); background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; }

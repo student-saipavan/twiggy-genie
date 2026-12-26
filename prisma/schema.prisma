@@ -68,6 +68,26 @@ model AuthSession {
   @@map("auth_sessions")
 }
 
+model Admin {
+  id           String         @id @default(uuid()) @db.Uuid
+  email        String         @unique
+  passwordHash String         @map("password_hash")
+  sessions     AdminSession[]
+
+  @@map("admins")
+}
+
+model AdminSession {
+  tokenHash String   @id @map("token_hash")
+  adminId   String   @map("admin_id") @db.Uuid
+  admin     Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at")
+
+  @@index([adminId])
+  @@index([expiresAt])
+  @@map("admin_sessions")
+}
+
 model Restaurant {
   id          String  @id
   name        String

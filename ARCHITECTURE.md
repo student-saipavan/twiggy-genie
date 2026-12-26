@@ -51,6 +51,12 @@ The confirmation ID lives in backend code because MCP access is available to cli
 
 The simulator derives order stages from the stored placement timestamp. A cancellation before preparation records a cancellation timestamp and freezes the transition history. Both tracking and cancellation verify order ownership.
 
+## Admin access
+
+The `/admin` page uses `/api/admin` and a separate HTTP-only session cookie scoped to that API. Admin accounts and sessions have dedicated tables. An operator creates accounts with `npm run db:create-admin`. Public signup continues to create customer accounts for Genie.
+
+The dashboard updates the restaurant availability field used by search, cart validation, and checkout. Its read-only order overview uses the same simulator as customer tracking and exposes the restaurant, items, total, and status.
+
 ## Deployment and verification
 
 In development, Next.js proxies `/api` to the Express process. The deployment entry in [apps/server.ts](apps/server.ts) handles `/api`, `/mcp`, and `/health` with Express, then serves the remaining routes through Next.js. This gives the web UI and MCP a single HTTPS origin while keeping the data in managed PostgreSQL. The [Render Blueprint](render.yaml) provisions both resources, prepares the dataset archive during build, and applies migrations and seeding before taking traffic.

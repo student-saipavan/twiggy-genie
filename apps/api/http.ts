@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import express, { type ErrorRequestHandler, type RequestHandler, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { ZodType } from 'zod';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { resolveAccountSession } from './accounts/sessions.js';
@@ -20,6 +21,16 @@ export function accepted<T>(schema: ZodType<T>, input: unknown): T {
 export function sendError(response: Response, error: ApiError) {
   response.status(error.status).json({
     error: { code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) },
+  });
+}
+
+export function requestLimit(windowMs: number, limit: number) {
+  return rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_request, response) => sendError(response, new ApiError(429, 'RATE_LIMITED', 'Too many requests. Wait before trying again.')),
   });
 }
 

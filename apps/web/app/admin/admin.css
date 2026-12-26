@@ -1,0 +1,23 @@
+.shell.admin-shell { max-width: 70rem; }
+.admin-header-actions, .admin-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.admin-header-actions { justify-content: flex-end; }
+.admin-dashboard { margin-top: 1.65rem; }
+.admin-dashboard h1 { margin: 0; font-size: clamp(1.7rem, 4vw, 2.3rem); letter-spacing: -.035em; }
+.admin-email { margin: .2rem 0 .85rem; color: var(--quiet); overflow-wrap: anywhere; }
+.admin-nav { margin-bottom: .65rem; }
+.admin-panel { padding: clamp(.85rem, 3vw, 1.5rem); background: var(--surface); border: 1px solid var(--line); border-radius: .9rem; }
+.admin-panel-heading, .admin-order-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .65rem 1rem; }
+.admin-panel-heading { margin-bottom: .75rem; }
+.admin-panel-heading h2 { margin: 0; font-size: 1.35rem; }
+.admin-city { display: flex; align-items: center; gap: .5rem; flex: 0 1 13rem; }
+.admin-list { margin: 0; padding: 0; list-style: none; }
+.admin-restaurant, .admin-order { border-top: 1px solid var(--line); padding-block: .65rem; overflow-wrap: anywhere; }
+.admin-restaurant { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem .85rem; }
+.admin-list h3 { margin: 0; font-size: 1rem; }
+.admin-list p { margin: .15rem 0 0; color: var(--quiet); font-size: .84rem; }
+.admin-status { padding: .2rem .5rem; border-radius: .4rem; background: var(--background); color: var(--quiet); font-size: .88rem; font-weight: 650; }
+.admin-status[data-open="true"], .order-status { background: var(--accent-soft); color: var(--accent); }
+.order-status { text-transform: capitalize; }
+.admin-order-items { padding-left: 1.15rem; margin: .45rem 0; font-size: .9rem; }
+.admin-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-top: .85rem; }
+.admin-feedback { margin-bottom: .75rem; }

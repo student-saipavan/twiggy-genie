@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { allergenLabels, cities, dietLabels, type AccountView, type ProfileView } from '../../../src/profile-options';
 import { Genie } from './genie';
@@ -201,6 +202,7 @@ export function Account() {
     <div className={`shell ${user ? 'signed-in' : ''}`}>
       <header className="masthead">
         <span className="brand">Twiggy <span>Genie</span></span>
+        {!user && <Link href="/admin">Admin sign-in</Link>}
         {user && <nav className="account-nav" aria-label="Twiggy">
           <button type="button" aria-pressed={screen === 'genie'} onClick={() => setScreen('genie')}>Genie</button>
           <button type="button" aria-pressed={screen === 'profile'} onClick={() => setScreen('profile')}>Profile</button>

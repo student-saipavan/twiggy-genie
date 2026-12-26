@@ -86,6 +86,24 @@ Invoke-RestMethod -Uri 'http://localhost:3001/api/profile' -Headers @{ Authoriza
 
 Account endpoints reject bodies over 8 KB and rate-limit repeated signup, login, and eval token requests. Limits are per API process. Run `npm run db:prune-accounts` periodically to remove expired sessions, expired order confirmations, and eval users older than seven days. It preserves registered accounts.
 
+## Admin dashboard
+
+Open `/admin` to sign in as an admin. Use **Restaurants** to filter by city and open or close a restaurant. Changes apply to customer search, cart validation, and checkout. **Orders** lists recent simulated orders, with pagination for older entries. **Refresh orders** reads the current simulator statuses.
+
+After migrating the database, create an admin with `npm run db:create-admin`. Run it with the same `DATABASE_URL` as the API and supply `TWIGGY_ADMIN_EMAIL` and `TWIGGY_ADMIN_PASSWORD` through the environment. For the local PGlite preview, use `postgresql://postgres:postgres@127.0.0.1:15432/postgres` as `DATABASE_URL`. In PowerShell:
+
+```powershell
+$env:TWIGGY_ADMIN_EMAIL = 'admin@example.test'
+$adminSecret = Read-Host 'Admin password' -AsSecureString
+$env:TWIGGY_ADMIN_PASSWORD = [pscredential]::new('twiggy-admin', $adminSecret).GetNetworkCredential().Password
+try { npm.cmd run db:create-admin } finally {
+  Remove-Item Env:TWIGGY_ADMIN_PASSWORD
+  $adminSecret.Dispose()
+}
+```
+
+The command creates a new admin account. Customer signup continues at `/`, and Genie uses the customer session. The admin dashboard uses a separate session for `/api/admin`.
+
 ## API checks
 
 Set `TEST_DATABASE_URL` to a separate, migrated PostgreSQL database and run `npm run test:accounts`. The suite verifies signup, logout, login, profile isolation, all four evaluation diets, fresh tokens for repeated requests, expired-token rejection, and eval request limits. Run `npm run typecheck` and `npm run build:web` to check the API and web app.
@@ -97,6 +115,8 @@ Run `npm run test:orders` against the same seeded test database. It verifies con
 Run `npm run test:mcp` to verify input and output schemas, bearer authentication, per-user isolation, and the checkout guardrails through the MCP transport.
 
 Run `npm run test:genie` to verify streamed chat, budget and allergy filters, quantity edits, swaps, checkout approval through MCP, and owner-only live updates through delivery or cancellation.
+
+Run `npm run test:admin` to verify admin session isolation, restaurant availability at checkout, and the order overview.
 
 ## Genie evaluation
 

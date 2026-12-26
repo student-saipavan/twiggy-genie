@@ -1,22 +1,11 @@
 import express from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { Prisma, type PrismaClient } from '../../../src/generated/prisma/client.js';
-import { accepted, ApiError, apiErrors, authenticated, jsonBody, noStore, requireJson, requireOrigin, sendError } from '../http.js';
+import { accepted, ApiError, apiErrors, authenticated, jsonBody, noStore, requestLimit, requireJson, requireOrigin } from '../http.js';
 import { hashPassword, verifyPassword } from './passwords.js';
 import {
   accountSelect, accountView, makeSession, resolveBrowserSession, revokeBrowserSession, sessionCookie, webSessionMs,
 } from './sessions.js';
 import { evalProfileSchema, loginSchema, signupSchema, updateProfileSchema } from './validation.js';
-
-function requestLimit(windowMs: number, limit: number) {
-  return rateLimit({
-    windowMs,
-    limit,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    handler: (_request, response) => sendError(response, new ApiError(429, 'RATE_LIMITED', 'Too many requests. Wait before trying again.')),
-  });
-}
 
 export function accountRoutes(db: PrismaClient, config: { secureCookies: boolean; webOrigins: readonly string[] }) {
   const router = express.Router();

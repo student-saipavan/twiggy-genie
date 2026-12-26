@@ -55,7 +55,7 @@ function CustomerTimeline({ customer, expired }: { customer: AdminCustomer; expi
 
   return <section className="admin-timeline" aria-labelledby="admin-timeline-heading" aria-busy={loading}>
     <div className="admin-panel-heading">
-      <h3 id="admin-timeline-heading" ref={heading} tabIndex={-1}>Activity for {customer.email}</h3>
+      <h3 id="admin-timeline-heading" ref={heading} tabIndex={-1}>Activity timeline<span className="sr-only"> for {customer.email}</span></h3>
       <button className="secondary" type="button" disabled={loading} onClick={refresh}>Refresh activity</button>
     </div>
     {loading && <p role="status">Loading activity…</p>}
@@ -79,35 +79,39 @@ export function UserActivityPanel({ expired }: { expired: () => void }) {
   const params = new URLSearchParams({ email, page: String(page) });
   const { result, error, loading, refresh } = useActivityPage<AdminCustomers>(`/customers?${params}`, expired);
 
-  if (customer) return <section className="admin-panel" aria-labelledby="activity-heading">
-    <div className="admin-panel-heading">
-      <h2 id="activity-heading">User activity</h2>
-      <button className="secondary" type="button" onClick={() => setCustomer(null)}>Back to customers</button>
-    </div>
-    <CustomerTimeline key={customer.id} customer={customer} expired={expired} />
-  </section>;
-
   return <section className="admin-panel" aria-labelledby="activity-heading">
     <div className="admin-panel-heading"><h2 id="activity-heading">User activity</h2></div>
     <form className="admin-customer-search" onSubmit={(event) => {
       event.preventDefault();
       setPage(1);
       setEmail(search.trim());
+      setCustomer(null);
       refresh();
     }}>
       <label className="field">Search by email<input type="search" value={search} maxLength={254} onChange={(event) => setSearch(event.target.value)} /></label>
-      <button className="secondary" type="submit">Search</button>
+      <button className="primary admin-search-button" type="submit">Search</button>
     </form>
     {loading && <p role="status">Loading customers…</p>}
     {error && <p className="feedback error" role="alert">{error}</p>}
     {result && result.customers.length === 0 && <p>No customers found.</p>}
     {result && result.customers.length > 0 && <ul className="admin-list" aria-label="Registered customers">
-      {result.customers.map((entry) => <li className="admin-restaurant" key={entry.id}>
-        <div><h3>{entry.email}</h3>{entry.city && <p>{entry.city}</p>}</div>
-        <button className="secondary" type="button"
-          aria-label={`View activity for ${entry.email}`} onClick={() => setCustomer(entry)}>View activity</button>
-      </li>)}
+      {result.customers.map((entry) => {
+        const selected = customer?.id === entry.id;
+        return <li className="admin-customer" key={entry.id}>
+          <div className="admin-restaurant">
+            <div><h3>{entry.email}</h3>{entry.city && <p>{entry.city}</p>}</div>
+            <button className="secondary" type="button" aria-expanded={selected}
+              aria-label={`${selected ? 'Hide' : 'View'} activity for ${entry.email}`} onClick={() => setCustomer(selected ? null : entry)}>
+              {selected ? 'Hide activity' : 'View activity'}
+            </button>
+          </div>
+          {selected && <CustomerTimeline customer={entry} expired={expired} />}
+        </li>;
+      })}
     </ul>}
-    <ActivityPager label="Customer pages" page={page} hasMore={result?.hasMore} loading={loading} onPage={setPage} />
+    <ActivityPager label="Customer pages" page={page} hasMore={result?.hasMore} loading={loading} onPage={(next) => {
+      setCustomer(null);
+      setPage(next);
+    }} />
   </section>;
 }

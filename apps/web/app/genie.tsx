@@ -39,8 +39,8 @@ function DishOption({ dish, index, busy, add }: { dish: GenieSuggestion; index: 
     </div>
     {hasMetrics && <dl className="dish-metrics">
       {dish.eta_minutes !== null && <div><dt>Est. delivery</dt><dd>{dish.eta_minutes} min</dd></div>}
-      {dish.prep_minutes !== undefined && <div><dt>Prep time</dt><dd>{dish.prep_minutes} min</dd></div>}
-      {dish.rating !== undefined && <div><dt>Dish rating</dt><dd>{dish.rating.toFixed(1)}<span>/5</span></dd></div>}
+      {dish.prep_minutes !== undefined && <div className="prep-metric"><dt>Prep time</dt><dd>{dish.prep_minutes} min</dd></div>}
+      {dish.rating !== undefined && <div className="rating-metric"><dt>Dish rating</dt><dd>{dish.rating.toFixed(1)}<span>/5</span></dd></div>}
     </dl>}
     <p className="dish-restrictions">
       <span className="dish-diet-label">{dishDiet[dish.veg_type]}</span>
@@ -83,23 +83,26 @@ function Preview({ preview, busy, send, sectionRef }: {
   preview: GeniePreview; busy: boolean; send: (message: string) => void; sectionRef: RefObject<HTMLElement | null>;
 }) {
   const second = preview.approval_step === 'second';
+  const total = formatPaise(preview.total_paise);
   return (
-    <section className="checkout-preview" ref={sectionRef} tabIndex={-1}
+    <section className={`checkout-preview${second ? ' checkout-second' : ''}`} ref={sectionRef} tabIndex={-1}
       aria-label={second ? 'Second confirmation' : 'Order preview'}>
       <div className="preview-heading">
         <div>
-          <h3>{second ? 'Confirm the total again' : 'Order preview'}</h3>
+          <h2>{second ? `Confirm ${total} again` : 'Order preview'}</h2>
           <p>{preview.restaurant.name}</p>
         </div>
-        <strong>{formatPaise(preview.total_paise)}</strong>
+        {!second && <strong>{total}</strong>}
       </div>
+      {second && <p className="preview-warning">First approval received. Confirm again to place this order.</p>}
       <ul className="preview-lines">
         {preview.items.map((item) => <li key={item.dish_id}><span>{item.quantity} × {item.name}</span><span>{formatPaise(item.line_total_paise)}</span></li>)}
       </ul>
-      <p className="preview-meta">
-        {preview.delivery_address ? `${preview.delivery_address}, ${preview.delivery_city}` : preview.delivery_city}
-        {preview.eta_minutes !== null ? ` · About ${preview.eta_minutes} min` : ''}
-      </p>
+      <dl className="preview-meta">
+        <div><dt>Deliver to</dt><dd>{preview.delivery_address ? `${preview.delivery_address}, ${preview.delivery_city}` : preview.delivery_city}</dd></div>
+        {preview.eta_minutes !== null && <div><dt>Estimated delivery</dt><dd>{preview.eta_minutes} min</dd></div>}
+      </dl>
+      {!second && <div className="preview-total"><span>Total</span><strong>{total}</strong></div>}
       <div className="preview-actions">
         <button type="button" className="primary" disabled={busy} onClick={() => send('yes')}>{second ? 'Yes, confirm again' : 'Yes, confirm preview'}</button>
         <button type="button" className="secondary" disabled={busy} onClick={() => send('not yet')}>Not yet</button>
@@ -110,13 +113,17 @@ function Preview({ preview, busy, send, sectionRef }: {
 
 function OrderCard({ order, trackingUnavailable }: OrderUpdate) {
   return (
-    <section className="genie-order" aria-label="Order tracking">
-      <strong role="status">{orderLabels[order.status]}</strong>
-      <span>{order.restaurant.name} · {formatPaise(order.total_paise)}</span>
+    <section className="genie-order" aria-label="Order tracking" data-status={order.status}>
+      <div className="order-card-heading">
+        <div><h2>{order.restaurant.name}</h2><span>{formatPaise(order.total_paise)}</span></div>
+        <strong className="order-state" role="status">{orderLabels[order.status]}</strong>
+      </div>
       {order.status !== 'CANCELLED' && (
         <ol className="order-progress" aria-label="Delivery progress">{orderStages.map((stage) => (
           <li key={stage} aria-current={order.status === stage ? 'step' : undefined}
-            data-reached={order.history.some(({ status }) => status === stage)}>{orderLabels[stage]}</li>
+            data-reached={order.history.some(({ status }) => status === stage)}>
+            <span className="order-stage-marker" aria-hidden="true" />{orderLabels[stage]}
+          </li>
         ))}</ol>
       )}
       {!isFinalOrderStatus(order.status) && <span className="order-tracking-note">
@@ -183,7 +190,7 @@ function CartPanel({ cart, busy, expanded, error, send, close, dismiss, showPrev
         ? <><strong>No dishes yet</strong><p>Choose a dish in chat to see it here.</p></>
         : <p>{error ? 'Cart will refresh after your next message.' : 'Loading your cart…'}</p>}</div>}
       {cart?.issues.map((issue) => <p className="genie-note" key={`${issue.code}-${issue.dish_id ?? ''}`}>{issue.message}</p>)}
-      <div className="cart-total"><span>Total</span><strong>{formatPaise(cart?.total_paise ?? 0)}</strong></div>
+      {cart && <div className="cart-total"><span>Total</span><strong>{formatPaise(cart.total_paise)}</strong></div>}
       {Boolean(cart?.items.length) && (
         <button type="button" className={showPreview ? 'secondary cart-review' : 'primary'} disabled={busy}
           onClick={showPreview ?? (() => send('Review my cart'))}>{showPreview ? 'Go to preview' : 'Review order'}</button>
@@ -395,7 +402,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
   const itemCount = cart?.items.reduce((sum, { quantity }) => sum + quantity, 0) ?? 0;
   const controlsDisabled = busy || historyStatus !== 'ready';
   return (
-    <main className="genie-layout" hidden={!active}>
+    <main id="genie-main" tabIndex={-1} className="genie-layout" hidden={!active}>
       <section className="genie-chat" aria-label="Chat with Genie">
         <header className="genie-header">
           <div>
@@ -412,7 +419,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
         <div className="genie-thread" ref={scrollArea} role="log" aria-label="Conversation" aria-busy={busy || historyStatus === 'loading'}>
           {historyStatus === 'loading' && <p className="genie-thinking" role="status">Loading your conversation…</p>}
           {historyStatus === 'error' && <div className="genie-welcome">
-            <p role="alert">Could not load your conversation.</p>
+              <p className="feedback error" role="alert">Could not load your conversation.</p>
             <button type="button" className="secondary" onClick={() => {
               setHistoryStatus('loading');
               setHistoryAttempt((attempt) => attempt + 1);
@@ -421,7 +428,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
           {historyStatus === 'ready' && !turns.length && (
             <div className="genie-welcome genie-welcome-start">
               <h2>What are you craving?</h2>
-              <p>Tell Genie what you feel like eating, your budget, or when you need it delivered.</p>
+              <p>Ask for a dish, set a budget, or tell Genie when you need it delivered.</p>
               <div className="genie-prompts">{prompts.map((prompt) =>
                 <button key={prompt.text} type="button" onClick={() => void send(prompt.text)} disabled={busy}>
                   {prompt.label}<span aria-hidden="true"> ↗</span>

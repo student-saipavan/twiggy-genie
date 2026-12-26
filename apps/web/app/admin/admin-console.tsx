@@ -63,6 +63,7 @@ export function AdminConsole() {
 
   return (
     <div className={`shell${admin ? ' admin-shell' : ''}`}>
+      <a className="skip-link" href="#admin-main">Skip to content</a>
       <header className="masthead">
         <span className="brand">Twiggy <span>Admin</span></span>
         <div className="admin-header-actions">
@@ -71,7 +72,7 @@ export function AdminConsole() {
         </div>
       </header>
 
-      {!admin ? <main className="account-panel" aria-busy={checking || busy}>
+      {!admin ? <main className="account-panel" id="admin-main" tabIndex={-1} aria-busy={checking || busy}>
         {checking ? <p role="status">Checking your admin session…</p> : (
           <>
             <h1>Admin sign-in</h1>
@@ -83,7 +84,7 @@ export function AdminConsole() {
             </form>
           </>
         )}
-      </main> : <main className="admin-dashboard">
+      </main> : <main className="admin-dashboard" id="admin-main" tabIndex={-1}>
         <h1>Admin dashboard</h1>
         <p className="admin-email">{admin.email}</p>
         {error && <p className="feedback error" role="alert">{error}</p>}

@@ -118,7 +118,7 @@ export function OrdersPanel({ expired }: { expired: () => void }) {
               <li key={order.id} className="admin-order">
                 <div className="admin-order-heading">
                   <div><h3>{order.restaurant.name}</h3><p>{order.delivery_city} · <time dateTime={order.placed_at}>{orderTime.format(new Date(order.placed_at))} IST</time></p></div>
-                  <div className="admin-row-actions"><span className="admin-status order-status">{order.status.toLowerCase().replaceAll('_', ' ')}</span><strong>{formatPaise(order.total_paise)}</strong></div>
+                  <div className="admin-row-actions"><span className="admin-status order-status" data-status={order.status}>{order.status.toLowerCase().replaceAll('_', ' ')}</span><strong className="admin-order-total">{formatPaise(order.total_paise)}</strong></div>
                 </div>
                 <ul className="admin-order-items" aria-label="Order items">
                   {order.items.map(({ name, quantity }, index) => <li key={`${name}-${index}`}>{quantity} × {name}</li>)}

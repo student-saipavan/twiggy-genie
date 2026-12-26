@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import {
   applyGenieEvent, formatPaise, isFinalOrderStatus, type GenieCart, type GenieChatTurn, type GenieEvent, type GenieHistory,
   type GenieOrder, type GeniePreview, type GenieSuggestion, type GenieTool,
@@ -95,14 +95,14 @@ function Preview({ preview, busy, send, sectionRef }: {
         {!second && <strong>{total}</strong>}
       </div>
       {second && <p className="preview-warning">First approval received. Confirm again to place this order.</p>}
-      <ul className="preview-lines">
+      <ul className="receipt-lines">
         {preview.items.map((item) => <li key={item.dish_id}><span>{item.quantity} × {item.name}</span><span>{formatPaise(item.line_total_paise)}</span></li>)}
       </ul>
       <dl className="preview-meta">
         <div><dt>Deliver to</dt><dd>{preview.delivery_address ? `${preview.delivery_address}, ${preview.delivery_city}` : preview.delivery_city}</dd></div>
         {preview.eta_minutes !== null && <div><dt>Estimated delivery</dt><dd>{preview.eta_minutes} min</dd></div>}
       </dl>
-      {!second && <div className="preview-total"><span>Total</span><strong>{total}</strong></div>}
+      {!second && <div className="receipt-total"><span>Total</span><strong>{total}</strong></div>}
       <div className="preview-actions">
         <button type="button" className="primary" disabled={busy} onClick={() => send('yes')}>{second ? 'Yes, confirm again' : 'Yes, confirm preview'}</button>
         <button type="button" className="secondary" disabled={busy} onClick={() => send('not yet')}>Not yet</button>
@@ -112,10 +112,14 @@ function Preview({ preview, busy, send, sectionRef }: {
 }
 
 function OrderCard({ order, trackingUnavailable }: OrderUpdate) {
+  const [billOpen, setBillOpen] = useState(false);
+  const billId = useId();
+  const total = formatPaise(order.total_paise);
+
   return (
     <section className="genie-order" aria-label="Order tracking" data-status={order.status}>
       <div className="order-card-heading">
-        <div><h2>{order.restaurant.name}</h2><span>{formatPaise(order.total_paise)}</span></div>
+        <div><h2>{order.restaurant.name}</h2><span>{total}</span></div>
         <strong className="order-state" role="status">{orderLabels[order.status]}</strong>
       </div>
       {order.status !== 'CANCELLED' && (
@@ -130,6 +134,24 @@ function OrderCard({ order, trackingUnavailable }: OrderUpdate) {
         {trackingUnavailable ? 'Live updates paused. Ask Genie to track your order.' : 'Updates automatically'}
       </span>}
       <span className="order-id">Order {order.id}</span>
+      {order.status === 'DELIVERED' && (
+        <>
+          <button type="button" className="secondary order-bill-toggle" aria-expanded={billOpen} aria-controls={billId}
+            onClick={() => setBillOpen((open) => !open)}>{billOpen ? 'Hide bill' : 'View bill'}</button>
+          <section className="order-bill" id={billId} aria-labelledby={`${billId}-heading`} hidden={!billOpen}>
+            <h3 id={`${billId}-heading`}>Itemized bill</h3>
+            <ul className="receipt-lines">
+              {order.items.map((item) => (
+                <li key={item.dish_id}>
+                  <div><strong>{item.name}</strong><span className="bill-quantity">{item.quantity} × {formatPaise(item.unit_price_paise)}</span></div>
+                  <span>{formatPaise(item.line_total_paise)}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="receipt-total"><span>Total</span><strong>{total}</strong></div>
+          </section>
+        </>
+      )}
     </section>
   );
 }

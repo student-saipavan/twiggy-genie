@@ -29,6 +29,7 @@ export function accountRoutes(db: PrismaClient, config: { secureCookies: boolean
           email, passwordHash,
           profile: { create: { ...profile, deliveryLat: delivery_location?.lat, deliveryLng: delivery_location?.lng } },
           sessions: { create: session.data },
+          activity: { create: { type: 'ACCOUNT_CREATED' } },
         },
         select: accountSelect,
       });
@@ -50,7 +51,10 @@ export function accountRoutes(db: PrismaClient, config: { secureCookies: boolean
     }
 
     const session = makeSession('web');
-    await db.authSession.create({ data: { ...session.data, userId: user.id } });
+    await db.$transaction([
+      db.authSession.create({ data: { ...session.data, userId: user.id } }),
+      db.userActivity.create({ data: { userId: user.id, type: 'SIGNED_IN' } }),
+    ]);
     response.cookie(sessionCookie, session.token, { ...cookieOptions, maxAge: webSessionMs });
     response.json({ user: accountView(user) });
   });
@@ -65,7 +69,10 @@ export function accountRoutes(db: PrismaClient, config: { secureCookies: boolean
     const account = await resolveBrowserSession(db, request);
     if (!account) throw new ApiError(401, 'AUTH_REQUIRED', 'Sign in to create an MCP token.');
     const session = makeSession('mcp');
-    await db.authSession.create({ data: { ...session.data, userId: account.user.id } });
+    await db.$transaction([
+      db.authSession.create({ data: { ...session.data, userId: account.user.id } }),
+      db.userActivity.create({ data: { userId: account.user.id, type: 'MCP_TOKEN_CREATED' } }),
+    ]);
     response.json({ token: session.token, expires_at: session.data.expiresAt.toISOString() });
   });
 
@@ -82,7 +89,10 @@ export function accountRoutes(db: PrismaClient, config: { secureCookies: boolean
     const unchangedPin = delivery_location && delivery_location.lat === previousPin?.lat && delivery_location.lng === previousPin?.lng;
     const location = addressChanged && (delivery_location === undefined || unchangedPin) ? null : delivery_location;
     const data = location === undefined ? fields : { ...fields, deliveryLat: location?.lat ?? null, deliveryLng: location?.lng ?? null };
-    const profile = await db.profile.update({ where: { userId: user.id }, data });
+    const [profile] = await db.$transaction([
+      db.profile.update({ where: { userId: user.id }, data }),
+      ...(user.email ? [db.userActivity.create({ data: { userId: user.id, type: 'PROFILE_UPDATED' } })] : []),
+    ]);
     response.json({ user: accountView({ id: user.id, email: user.email, profile }) });
   });
 

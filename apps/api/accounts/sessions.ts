@@ -80,7 +80,14 @@ export async function resolveAccountSession(db: PrismaClient, request: Request) 
 
 export async function revokeBrowserSession(db: PrismaClient, request: Request) {
   const token = readSessionCookie(request, sessionCookie);
-  if (token) {
-    await db.authSession.deleteMany({ where: { tokenHash: hashSessionToken(token), kind: 'web' } });
-  }
+  if (!token) return;
+  const where = { tokenHash: hashSessionToken(token), kind: 'web' as const };
+  await db.$transaction(async (tx) => {
+    const session = await tx.authSession.findUnique({ where, select: { userId: true, expiresAt: true } });
+    if (!session) return;
+    const removed = await tx.authSession.deleteMany({ where });
+    if (removed.count && session.expiresAt > new Date()) {
+      await tx.userActivity.create({ data: { userId: session.userId, type: 'SIGNED_OUT' } });
+    }
+  });
 }

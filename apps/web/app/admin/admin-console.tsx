@@ -5,13 +5,14 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { AdminAccount } from '../../../../src/admin';
 import { adminRequest, AdminRequestError, jsonRequest, messageFor } from './admin-request';
 import { OrdersPanel, RestaurantPanel } from './dashboard';
+import { UserActivityPanel } from './user-activity';
 
 export function AdminConsole() {
   const [admin, setAdmin] = useState<AdminAccount | null>(null);
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [section, setSection] = useState<'restaurants' | 'orders'>('restaurants');
+  const [section, setSection] = useState<'restaurants' | 'orders' | 'activity'>('restaurants');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,8 +90,11 @@ export function AdminConsole() {
         <nav className="account-nav admin-nav" aria-label="Admin dashboard sections">
           <button type="button" aria-pressed={section === 'restaurants'} onClick={() => setSection('restaurants')}>Restaurants</button>
           <button type="button" aria-pressed={section === 'orders'} onClick={() => setSection('orders')}>Orders</button>
+          <button type="button" aria-pressed={section === 'activity'} onClick={() => setSection('activity')}>User activity</button>
         </nav>
-        {section === 'restaurants' ? <RestaurantPanel expired={expired} /> : <OrdersPanel expired={expired} />}
+        {section === 'restaurants' && <RestaurantPanel expired={expired} />}
+        {section === 'orders' && <OrdersPanel expired={expired} />}
+        {section === 'activity' && <UserActivityPanel expired={expired} />}
       </main>}
     </div>
   );

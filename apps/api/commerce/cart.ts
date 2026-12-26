@@ -207,6 +207,7 @@ export async function changeCart(db: PrismaClient, session: AccountSession, inpu
         await tx.cartItem.deleteMany({ where: { cartUserId: userId } });
         if (lines.length) await tx.cartItem.createMany({ data: lines.map(({ dish, quantity }) => ({ cartUserId: userId, dishId: dish.id, quantity })) });
       }
+      if (freshSession.user.email) await tx.userActivity.create({ data: { userId, type: 'CART_UPDATED' } });
       return snapshot.view;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {

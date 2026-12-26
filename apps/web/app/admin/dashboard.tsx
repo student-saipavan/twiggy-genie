@@ -2,12 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AdminOrders, AdminRestaurant } from '../../../../src/admin';
 import { formatPaise } from '../../../../src/genie-events';
 import { cities } from '../../../../src/profile-options';
-import { adminRequest, AdminRequestError, jsonRequest, messageFor } from './admin-request';
-
-function reportError(error: unknown, expired: () => void, showError: (message: string) => void) {
-  if (error instanceof AdminRequestError && error.status === 401) expired();
-  else showError(messageFor(error));
-}
+import { adminRequest, jsonRequest, reportError } from './admin-request';
 
 export function RestaurantPanel({ expired }: { expired: () => void }) {
   const [city, setCity] = useState('');

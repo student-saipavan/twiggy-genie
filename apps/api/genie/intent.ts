@@ -27,7 +27,7 @@ export type ChatPlan =
   | { kind: 'remove'; target?: string }
   | { kind: 'choose'; position: number }
   | { kind: 'track' | 'cancel'; orderId?: string }
-  | { kind: 'cart' | 'clear' | 'preview' | 'clarify' };
+  | { kind: 'cart' | 'clear' | 'preview' | 'clarify' | 'clarify_new' };
 
 export function isApproval(text: string) {
   return /^(?:yes(?:,?\s+please|,?\s+place (?:it|the order))?|confirm(?: (?:it|the order))?|place (?:it|the order))[.!]?$/i.test(text.trim());
@@ -113,6 +113,8 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
   if (/^(?:clear|empty)(?: my| the)? cart$/i.test(normalized)) return { kind: 'clear' };
   if (/^(?:view|show|what'?s in)(?: my| the)? cart$/i.test(normalized)) return { kind: 'cart' };
   if (/^(?:checkout|check out|(?:review|preview)(?: my| the)? (?:cart|order)|i.m ready to order)$/i.test(normalized)) return { kind: 'preview' };
+  if (/^(?:(?:show me |give me |can i get )?(?:a )?(?:new|fresh) (?:cart |order )?preview|preview again|refresh (?:my |the )?preview)(?: please)?$/i.test(normalized)) return { kind: 'preview' };
+  if (/^new$/i.test(normalized)) return { kind: 'clarify_new' };
   const option = normalized.match(/^(?:add |take |i want |get me |choose )?(?:option |number )?([1-3]|first|second|third)(?: one| option)?$/i);
   if (option) return { kind: 'choose', position: ['first', 'second', 'third'].indexOf(option[1].toLowerCase()) + 1 || Number(option[1]) };
 

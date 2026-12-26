@@ -96,6 +96,9 @@ export async function placeOrder(db: PrismaClient, session: AccountSession, inpu
       await clearCheckedOutCart(tx, userId, confirmation.cartVersion);
       await tx.orderConfirmation.delete({ where });
       const order = await tx.order.create({ data: { userId, receipt: quote.receipt, placedAt: now } });
+      if (session.user.email) {
+        await tx.userActivity.create({ data: { userId, type: 'ORDER_PLACED', occurredAt: now, orderId: order.id } });
+      }
       return { outcome: 'placed' as const, order: orderView(order, now) };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {
@@ -104,7 +107,7 @@ export async function placeOrder(db: PrismaClient, session: AccountSession, inpu
   }
 }
 
-async function ownedOrder(db: PrismaClient, userId: string, id: string) {
+async function ownedOrder(db: Prisma.TransactionClient, userId: string, id: string) {
   const order = await db.order.findUnique({ where: { id, userId } });
   if (!order) throw new ApiError(404, 'ORDER_NOT_FOUND', 'No order with that ID was found.');
   return order;
@@ -118,13 +121,18 @@ export async function trackOrder(db: PrismaClient, session: AccountSession, id: 
 export async function cancelOrder(db: PrismaClient, session: AccountSession, id: string, clock: OrderClock) {
   const userId = session.user.id;
   const now = clock();
-  const [cancelled] = await db.order.updateManyAndReturn({
-    where: { id, userId, cancelledAt: null, placedAt: { gt: new Date(now.getTime() - preparingAfterMs), lte: now } },
-    data: { cancelledAt: now },
+  return db.$transaction(async (tx) => {
+    const [cancelled] = await tx.order.updateManyAndReturn({
+      where: { id, userId, cancelledAt: null, placedAt: { gt: new Date(now.getTime() - preparingAfterMs), lte: now } },
+      data: { cancelledAt: now },
+    });
+    const order = cancelled ?? await ownedOrder(tx, userId, id);
+    if (!order.cancelledAt) {
+      throw new ApiError(409, 'ORDER_NOT_CANCELLABLE', 'This order can no longer be cancelled because preparation has started.');
+    }
+    if (cancelled && session.user.email) {
+      await tx.userActivity.create({ data: { userId, type: 'ORDER_CANCELLED', occurredAt: now, orderId: id } });
+    }
+    return orderView(order, now);
   });
-  const order = cancelled ?? await ownedOrder(db, userId, id);
-  if (!order.cancelledAt) {
-    throw new ApiError(409, 'ORDER_NOT_CANCELLABLE', 'This order can no longer be cancelled because preparation has started.');
-  }
-  return orderView(order, now);
 }

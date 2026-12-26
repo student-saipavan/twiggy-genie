@@ -147,6 +147,7 @@ export async function runGenieTurn(input: {
 
   async function execute() {
     if (plan.kind === 'clarify') return reply('What kind of food are you in the mood for?');
+    if (plan.kind === 'clarify_new') return reply('Would you like a new preview of your current cart or different dishes?');
     if (plan.kind === 'track' || plan.kind === 'cancel') {
       const id = plan.orderId ?? state.lastOrderId;
       if (!id) return reply('Which order should I look up? Send its order ID.');

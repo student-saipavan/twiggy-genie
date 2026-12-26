@@ -18,3 +18,8 @@ export function jsonRequest(method: string, data: Record<string, unknown>): Requ
 export function messageFor(error: unknown) {
   return error instanceof AdminRequestError ? error.message : 'Could not reach Twiggy Admin. Try again.';
 }
+
+export function reportError(error: unknown, expired: () => void, showError: (message: string) => void) {
+  if (error instanceof AdminRequestError && error.status === 401) expired();
+  else showError(messageFor(error));
+}

@@ -37,9 +37,34 @@ model User {
   orderConfirmations OrderConfirmation[]
   orders             Order[]
   genieConversation  GenieConversation?
+  activity           UserActivity[]
 
   @@index([email, createdAt])
   @@map("users")
+}
+
+enum UserActivityType {
+  ACCOUNT_CREATED
+  SIGNED_IN
+  SIGNED_OUT
+  PROFILE_UPDATED
+  MCP_TOKEN_CREATED
+  GENIE_MESSAGE
+  CART_UPDATED
+  ORDER_PLACED
+  ORDER_CANCELLED
+}
+
+model UserActivity {
+  id         Int              @id @default(autoincrement())
+  userId     String           @map("user_id") @db.Uuid
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       UserActivityType
+  occurredAt DateTime         @default(now()) @map("occurred_at")
+  orderId    String?          @map("order_id") @db.Uuid
+
+  @@index([userId, occurredAt, id])
+  @@map("user_activity")
 }
 
 model Profile {

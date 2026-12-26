@@ -187,6 +187,33 @@ test('chat history lets users review a fresh cart after a preview changes or exp
   assert.equal(expired.turns.length, 2);
 });
 
+test('new preview after declining uses the current cart and requires fresh approval', async (t) => {
+  const { user, db } = await fixture(t);
+  const shopper = await user({ diet: 'nonveg', allergens: ['tree_nut'] });
+  const initial = preview(await shopper.send('spicy Chettinad Chicken under ₹500.'));
+  const cart = await shopper.cart();
+
+  const declined = await shopper.send('not yet');
+  assert.match(text(declined), /new preview/);
+  assert.equal((await shopper.history()).preview, null);
+
+  const ambiguous = await shopper.send('new');
+  assert.match(text(ambiguous), /new preview of your current cart or different dishes\?/);
+  assert(!ambiguous.some((event) => event.type === 'tool'));
+
+  const events = await shopper.send('new preview');
+  const refreshed = preview(events);
+  assert.deepEqual(events.flatMap((event) => event.type === 'tool' && event.status === 'done' ? [event.name] : []),
+    ['view_cart', 'preview_order']);
+  assert.notEqual(refreshed.approval_id, initial.approval_id);
+  assert.equal(refreshed.total_paise, initial.total_paise);
+  assert.deepEqual(await shopper.cart(), cart);
+
+  assert(!used(await shopper.send('yes', initial.approval_id), 'place_order'));
+  assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
+  assert(placed(await shopper.send('yes', refreshed.approval_id)));
+});
+
 test('one clarifying question, quantity edits and a milder swap produce fresh previews', async (t) => {
   const { user, db } = await fixture(t);
   const shopper = await user();

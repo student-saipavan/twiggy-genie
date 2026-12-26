@@ -90,6 +90,8 @@ Account endpoints reject bodies over 8 KB and rate-limit repeated signup, login,
 
 Open `/admin` to sign in as an admin. Use **Restaurants** to filter by city and open or close a restaurant. Changes apply to customer search, cart validation, and checkout. **Orders** lists recent simulated orders, with pagination for older entries. **Refresh orders** reads the current simulator statuses.
 
+In **User activity**, search registered customers by email and open a customer's timeline. It records signups, sign-ins, sign-outs, profile updates, MCP token creation, Genie messages, cart changes, and orders placed or cancelled. The timeline shows event labels, timestamps in IST, and order IDs. It omits chat content, addresses, credentials, and automated eval accounts. Existing signups and orders are imported from their stored timestamps. Other events start when the migration is installed.
+
 After migrating the database, create an admin with `npm run db:create-admin`. Run it with the same `DATABASE_URL` as the API and supply `TWIGGY_ADMIN_EMAIL` and `TWIGGY_ADMIN_PASSWORD` through the environment. For the local PGlite preview, use `postgresql://postgres:postgres@127.0.0.1:15432/postgres` as `DATABASE_URL`. In PowerShell:
 
 ```powershell

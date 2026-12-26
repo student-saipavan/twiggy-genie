@@ -84,7 +84,7 @@ export function genieRoutes(db: PrismaClient, options: {
   router.post('/chat', requireOrigin(options.webOrigins), requireJson, jsonBody, async (request, response) => {
     const { user } = await authenticated(db, request);
     const input = accepted(chatInput, request.body);
-    const conversation = await claimConversation(db, user.id);
+    const conversation = await claimConversation(db, user);
     const disconnect = new AbortController();
     const onClose = () => disconnect.abort();
     response.once('close', onClose);

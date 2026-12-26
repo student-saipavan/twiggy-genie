@@ -49,7 +49,7 @@ export async function conversationHistory(db: PrismaClient, session: AccountSess
   return { turns, preview: null, busy: false };
 }
 
-export async function claimConversation(db: PrismaClient, userId: string) {
+export async function claimConversation(db: PrismaClient, { id: userId, email }: AccountSession['user']) {
   await db.genieConversation.createMany({ data: { userId }, skipDuplicates: true });
   const now = new Date();
   const leaseId = randomUUID();
@@ -70,6 +70,7 @@ export async function claimConversation(db: PrismaClient, userId: string) {
         });
         if (!released.count) throw new ApiError(409, 'GENIE_BUSY', 'This conversation changed. Refresh it before trying again.');
         await tx.genieTurn.create({ data: { userId, content: turn } });
+        if (email) await tx.userActivity.create({ data: { userId, type: 'GENIE_MESSAGE' } });
       });
     },
   };

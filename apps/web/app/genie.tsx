@@ -394,7 +394,12 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
               {turn.suggestions && <div className="dish-options">{turn.suggestions.map((dish, index) => (
                 <div className="dish-option" key={dish.dish_id}>
                   <div><strong>{dish.name}</strong><p>{dish.restaurant}</p>
-                    <p>{dishDiet[dish.veg_type]}{dish.eta_minutes !== null ? ` · ${dish.eta_minutes} min` : ''}</p>
+                    <p>{dishDiet[dish.veg_type]}{dish.eta_minutes !== null ? ` · ${dish.eta_minutes} min estimated delivery` : ''}</p>
+                    {(dish.prep_minutes !== undefined || dish.rating !== undefined) && <p>
+                      {dish.prep_minutes !== undefined && `${dish.prep_minutes} min prep`}
+                      {dish.prep_minutes !== undefined && dish.rating !== undefined && ' · '}
+                      {dish.rating !== undefined && `${dish.rating.toFixed(1)}/5 dish rating`}
+                    </p>}
                     <p>{dish.allergens.length ? `Contains ${dish.allergens.map(allergenName).join(', ')}` : 'No allergens listed'}</p>
                   </div>
                   <div><strong>{formatPaise(dish.price_paise)}</strong>

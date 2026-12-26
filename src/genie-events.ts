@@ -17,6 +17,8 @@ export type GenieSuggestion = {
   restaurant: string;
   price_paise: number;
   eta_minutes: number | null;
+  prep_minutes?: number;
+  rating?: number;
   spice_level: number;
   veg_type: 'veg' | 'egg' | 'nonveg';
   allergens: string[];

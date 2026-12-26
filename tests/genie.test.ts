@@ -327,6 +327,28 @@ test('suggestions can be selected across turns, while an incompatible request le
   assert(picked.total_paise < 30_000);
 });
 
+test('same-named menu options retain their own prep time and rating in chat and history', async (t) => {
+  const { user, db } = await fixture(t);
+  const shopper = await user({ diet: 'nonveg', allergens: ['tree_nut'] });
+  const events = await shopper.send('Show me Chettinad Chicken from Dosa Darbar 58 under ₹500');
+  const choices = events.find((event) => event.type === 'suggestions');
+  assert(choices);
+  const expected = [
+    { id: 'D1427', price: 34_100, prep: 12, rating: 3.5 },
+    { id: 'D1428', price: 40_900, prep: 18, rating: 4.5 },
+  ];
+  const details = choices.suggestions.filter(({ name }) => name === 'Chettinad Chicken')
+    .map(({ dish_id, price_paise, prep_minutes, rating }) => ({ id: dish_id, price: price_paise, prep: prep_minutes, rating }))
+    .sort((a, b) => a.price - b.price);
+  assert.deepEqual(details, expected);
+
+  const [{ id, ...turn }] = (await shopper.history()).turns;
+  assert.deepEqual(turn.suggestions, choices.suggestions);
+  const legacySuggestions = choices.suggestions.map(({ prep_minutes: _prep, rating: _rating, ...dish }) => dish);
+  await db.genieTurn.update({ where: { id }, data: { content: { ...turn, suggestions: legacySuggestions } } });
+  assert.deepEqual((await shopper.history()).turns[0].suggestions, choices.suggestions);
+});
+
 test('a broad “I want” request offers dishes before changing the cart', async (t) => {
   const { user } = await fixture(t);
   const shopper = await user({ allergens: ['egg', 'peanuts'] });

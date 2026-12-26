@@ -32,15 +32,29 @@ export async function conversationHistory(db: PrismaClient, session: AccountSess
 
   const turns = record.turns.map(({ id, content }) => ({ ...(content as GenieTurn), id }));
   const orderIds = [...new Set(turns.flatMap(({ order }) => order ? [order.id] : []))];
+  const legacyDishIds = [...new Set(turns.flatMap(({ suggestions }) => (suggestions ?? [])
+    .filter(({ prep_minutes, rating }) => prep_minutes === undefined || rating === undefined)
+    .map(({ dish_id }) => dish_id)))];
   const { pending } = conversationSchema.parse(record.context);
-  const [orders, activePreview] = await Promise.all([
+  const [orders, activePreview, legacyDishes] = await Promise.all([
     orderIds.length ? db.order.findMany({ where: { id: { in: orderIds }, userId } }) : [],
     pending && Date.parse(pending.expiresAt) > clock().getTime() ? readOrderPreview(db, session, pending.confirmationId, clock) : null,
+    legacyDishIds.length ? db.dish.findMany({
+      where: { id: { in: legacyDishIds } }, select: { id: true, prepMinutes: true, rating: true },
+    }) : [],
   ]);
   const now = clock();
   const latestOrders = new Map(orders.map((order) => [order.id, orderView(order, now)]));
+  const legacyDetails = new Map(legacyDishes.map((dish) => [dish.id, dish]));
   for (const turn of turns) {
     if (turn.order) turn.order = latestOrders.get(turn.order.id) ?? turn.order;
+    if (turn.suggestions && legacyDetails.size) {
+      turn.suggestions = turn.suggestions.map((suggestion) => {
+        const dish = legacyDetails.get(suggestion.dish_id);
+        if (!dish) return suggestion;
+        return { ...suggestion, prep_minutes: suggestion.prep_minutes ?? dish.prepMinutes, rating: suggestion.rating ?? dish.rating };
+      });
+    }
   }
   if (activePreview && pending) {
     const { confirmation_id: _confirmationId, ...preview } = activePreview.preview;

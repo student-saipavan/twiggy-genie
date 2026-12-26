@@ -46,7 +46,8 @@ function suggestions(menu: ToolResult<'get_menu'>, excludeId?: string) {
     .sort((a, b) => b.rating - a.rating || (a.eta_minutes ?? Infinity) - (b.eta_minutes ?? Infinity) || a.price - b.price)
     .map((dish): GenieSuggestion => ({
       dish_id: dish.id, name: dish.name, restaurant: menu.restaurant.name, price_paise: dish.price_paise,
-      eta_minutes: dish.eta_minutes, spice_level: dish.spice_level, veg_type: dish.veg_type, allergens: dish.allergens,
+      eta_minutes: dish.eta_minutes, prep_minutes: dish.prep_minutes, rating: dish.rating,
+      spice_level: dish.spice_level, veg_type: dish.veg_type, allergens: dish.allergens,
     }));
 }
 

@@ -1,6 +1,22 @@
 # Twiggy Genie
 
-Twiggy Genie is a food ordering project for India AI Open. The web chat streams replies, shows its tool calls, and keeps a live cart. The same commerce tools are available over authenticated Streamable HTTP for other MCP clients.
+Twiggy Genie is a simulated food delivery app built for India AI Open. Genie uses the same ordering tools as external MCP clients, from finding a dish to tracking delivery.
+
+- [Open Genie on Render](https://twiggy-genie-zp1v.onrender.com)
+- [Open the admin dashboard](https://twiggy-genie-zp1v.onrender.com/admin)
+- [MCP endpoint](https://twiggy-genie-zp1v.onrender.com/mcp) · Streamable HTTP with a [bearer token](#get-an-eval-token)
+
+## What's included
+
+| Area | Features |
+| --- | --- |
+| Accounts and catalogue | Customer signup and login, delivery address and pin, diet, allergens, and default budget. Official dataset with 120 restaurants and 3,000 dishes across six cities. |
+| Commerce API | Filters for cuisine, diet, price, rating, spice, allergens, and delivery ETA. Menus, cart edits, simulated order tracking, and cancellation before preparation. ETA combines prep time and distance-based travel. |
+| MCP server | Eight typed tools for search, menu, cart, preview, placement, tracking, and cancellation. Per-user bearer authentication and expiring checkout confirmations. Verified with MCP Inspector. |
+| Genie chat | Streaming replies and tool trace, one recommendation by default, ranked lists on request, dish cards with portion selection, a live cart, and chat history with IST timestamps. Orders update live and show an itemized bill after delivery. |
+| Ordering safeguards | Backend checks diet, allergens, budget, availability, and ETA constraints. Genie waits for explicit approval and asks again above ₹2,000. Restaurant descriptions stay out of tool responses. |
+| Extras | Voice input and spoken replies, common Hinglish phrases, “my usual” from past orders, group meal suggestions, and meal ideas based on city weather and time of day. |
+| Admin | Separate sign-in, restaurant availability controls, order details and bills, customer activity, and per-user MCP call history. |
 
 ## Run locally
 
@@ -35,6 +51,7 @@ The [Render Blueprint](render.yaml) defines one Node.js web service in Singapore
 | Route on the deployed HTTPS origin | Purpose |
 | --- | --- |
 | `/` | Genie web app |
+| `/admin` | Separate admin sign-in and dashboard |
 | `/mcp` | Authenticated MCP endpoint |
 | `/health` | Service and database health |
 | `/api/eval/token` | Issues a fresh eval bearer token |
@@ -45,13 +62,17 @@ The Blueprint uses Render's free demo plans. The web service can sleep when idle
 
 ## Order with Genie
 
-Try “Find something spicy under ₹300” or “I want spicy food under ₹500” to see options. Choose **Add** or say “Add option 1” to add a dish to your cart. An explicit “Order a vegetarian biryani” prepares a cart preview directly. Follow up with “make it two” or “swap the biryani for something less spicy.” Each checkout preview shows the items, total, and available ETA. Reply **yes** to approve it. Totals above ₹2,000 require a second **yes** after Genie shows the amount again.
+Try **“I want spicy food under ₹500”** for one eligible recommendation. Ask **“Show another”** for the next match or **“Show me the top 4 paneer dishes under ₹500”** for a ranked list. Genie shows up to the requested number of eligible dishes. Cards show the price, prep time, dish rating, and delivery estimate when available. Ask for the cheapest, highest-rated, or fastest option to change the ranking. Fastest delivery requires a saved delivery pin.
+
+To try multiple portions, set your city to **Bengaluru** and ask **“Show me dosas under ₹1,000.”** Select **2** under **Quantity** and press **Add**. You can also type **“Add 2 dosas”** directly. Genie checks the total for both portions before updating the cart and preparing a preview. For an item already in the cart, say **“Make it two”** or use the cart quantity controls. You can also say **“Swap the biryani for something less spicy.”**
+
+When a material detail is unclear, Genie asks a focused question. The checkout preview shows the items, quantities, total, and available ETA. Reply **yes** to approve it. Totals above ₹2,000 require a second **yes** after Genie shows the amount again. If you declined and want to review the same cart later, ask for a **“new preview.”**
 
 Use the **microphone icon** to dictate a message in a browser that supports speech recognition. Allow microphone access, then review or edit the transcript before pressing **Send**. Use the **speaker icon** to turn spoken replies and order previews on or off. Voice features use the browser's speech services and keep the normal checkout confirmation flow. The app sends only the text you submit to the Genie chat API.
 
-After you place an order, its card in the chat updates automatically from Placed through Delivered. If you cancel the order before preparation starts, the card updates to Cancelled.
+After you place an order, its card in the chat updates automatically through Server-Sent Events (SSE). The simulator progresses through **Placed → Accepted → Preparing → Out for delivery → Delivered**. Select **View bill** on the delivered order card to see the itemized receipt. If you cancel before preparation starts, the card updates to **Cancelled**.
 
-Genie saves chat messages and tool calls to your account. When you refresh or sign back in, it restores the conversation and the current status of its orders. An order preview returns only while it is still valid for your cart.
+Genie saves chat messages and tool calls to your account. New messages and replies show **Indian Standard Time (IST)**, regardless of the browser's time zone. Refreshing or signing back in restores the conversation, saved timestamps, and current order statuses. Older messages created before timestamps were recorded display without a time. An order preview returns only while it is still valid for your cart.
 
 Genie searches with its local interpreter first. To enable an optional wording fallback, set `GENIE_MODEL` and `GENIE_MODEL_API_KEY` in the API environment. Optionally set `GENIE_MODEL_BASE_URL` for a different OpenAI-compatible Chat Completions provider that supports function calls. When the local parser needs clarification or a dish-name search returns no match, Genie can ask the provider to interpret the message once. Suggestions still come from MCP and respect the user's explicit constraints. A model-assisted match requires the user to pick a dish before Genie adds it to the cart. Checkout still requires approval of the preview.
 
@@ -91,10 +112,13 @@ The web app proxies `/api` to the local Express server. To use a different API o
 `POST /api/eval/token` accepts `diet`, `allergens`, `city`, and `budget`. Every successful call creates a separate eval user and returns `{"token":"..."}`. Tokens expire after six hours. Send the token as `Authorization: Bearer <token>` to the commerce API or to `/mcp`.
 
 ```powershell
+$twiggyApi = 'https://twiggy-genie-zp1v.onrender.com' # Use http://localhost:3001 for local development
 $profile = @{ diet = 'veg'; allergens = @('peanuts'); city = 'Hyderabad'; budget = 500 } | ConvertTo-Json
-$evalSession = Invoke-RestMethod -Method Post -Uri 'http://localhost:3001/api/eval/token' -ContentType 'application/json' -Body $profile
-Invoke-RestMethod -Uri 'http://localhost:3001/api/profile' -Headers @{ Authorization = "Bearer $($evalSession.token)" }
+$evalSession = Invoke-RestMethod -Method Post -Uri "$twiggyApi/api/eval/token" -ContentType 'application/json' -Body $profile
+Invoke-RestMethod -Uri "$twiggyApi/api/profile" -Headers @{ Authorization = "Bearer $($evalSession.token)" }
 ```
+
+The authenticated MCP endpoint is `$twiggyApi/mcp`. Its eight tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. See the [MCP Inspector walkthrough](docs/mcp.md#verify-with-mcp-inspector) for an example connection.
 
 Account endpoints reject bodies over 8 KB and rate-limit repeated signup, login, and eval token requests. Limits are per API process. Run `npm run db:prune-accounts` periodically to remove expired sessions, order confirmations and group links, eval users older than seven days, and MCP activity older than 30 days. It preserves registered accounts.
 
@@ -112,19 +136,25 @@ In **User activity**, search registered customers by email and open a customer's
 
 In **MCP activity**, click a customer’s email to open their tool history, newest first. You can also open it from **User activity**. The account list includes registered customers with zero calls and evaluation accounts with recorded calls. Each entry shows the tool, its outcome, the authenticated session type, the time and duration, and an order ID or result code when available. For example, a rejected cart update can show `ALLERGEN_CONFLICT`. The history covers calls that reach one of the eight tool handlers after the migration and excludes raw tool arguments, chat messages, credentials, and confirmation IDs.
 
-After migrating the database, create an admin with `npm run db:create-admin`. Run it with the same `DATABASE_URL` as the API and supply `TWIGGY_ADMIN_EMAIL` and `TWIGGY_ADMIN_PASSWORD` through the environment. For the local PGlite preview, use `postgresql://postgres:postgres@127.0.0.1:15432/postgres` as `DATABASE_URL`. In PowerShell:
+### Local demo sign-in
+
+| Field | Local demo value |
+| --- | --- |
+| Sign-in page | <http://localhost:3000/admin> |
+| Email | `admin-demo@example.test` |
+| Password | `Twiggy-local-demo-42!` |
+
+After migrating your local database, create this demo account from the repository root. The command uses the same local `DATABASE_URL` as the API. For the optional PGlite preview, use its local PostgreSQL connection address as `DATABASE_URL`.
 
 ```powershell
-$env:TWIGGY_ADMIN_EMAIL = 'admin@example.test'
-$adminSecret = Read-Host 'Admin password' -AsSecureString
-$env:TWIGGY_ADMIN_PASSWORD = [pscredential]::new('twiggy-admin', $adminSecret).GetNetworkCredential().Password
+$env:TWIGGY_ADMIN_EMAIL = 'admin-demo@example.test'
+$env:TWIGGY_ADMIN_PASSWORD = 'Twiggy-local-demo-42!'
 try { npm.cmd run db:create-admin } finally {
-  Remove-Item Env:TWIGGY_ADMIN_PASSWORD
-  $adminSecret.Dispose()
+  Remove-Item Env:TWIGGY_ADMIN_EMAIL, Env:TWIGGY_ADMIN_PASSWORD
 }
 ```
 
-The command creates a new admin account. Customer signup continues at `/`, and Genie uses the customer session. The admin dashboard uses a separate session for `/api/admin`.
+For the deployed dashboard, use the email and password provisioned by the operator. Keep those credentials private. To provision a deployed admin, run `npm run db:create-admin` against the deployed database with `TWIGGY_ADMIN_EMAIL` and a unique `TWIGGY_ADMIN_PASSWORD` of 12–128 characters supplied through a private environment. The command creates an account and reports a duplicate if that email is already registered. The dashboard uses a separate admin session, and customer signup stays on the main Genie page.
 
 ## API checks
 
@@ -136,9 +166,9 @@ Run `npm run test:orders` against the same seeded test database. It verifies con
 
 Run `npm run test:mcp` to verify input and output schemas, bearer authentication, per-user isolation, and the checkout guardrails through the MCP transport.
 
-Run `npm run test:genie` to verify streamed chat, budget and allergy filters, quantity edits, swaps, checkout approval through MCP, and owner-only live updates through delivery or cancellation.
+Run `npm run test:genie` to verify streamed chat, budget and allergy filters, multi-portion selections, quantity edits, swaps, saved timestamps, checkout approval through MCP, and owner-only live updates through delivery or cancellation.
 
-Run `npm run test:admin` to verify admin session isolation, restaurant availability at checkout, and the order overview.
+Run `npm run test:admin` to verify admin session isolation, restaurant availability at checkout, customer and MCP activity, and pagination. The release with IST timestamps and quantity selection passed **63 automated tests** across the full suite. The Render smoke test verified a two-dosa preview through the card selection and through typed chat, with the order still awaiting approval.
 
 ## Genie evaluation
 
@@ -165,8 +195,8 @@ Local run using the built-in interpreter, a freshly seeded PGlite database, and 
 | Constraint violations | 0 |
 | Simulated orders placed and verified through MCP | 17 |
 | Average Genie MCP calls per intent | 3.95 |
-| Average chat latency per intent | 175 ms |
-| 95th-percentile chat latency per intent | 363 ms |
+| Average chat latency per intent | 62 ms |
+| 95th-percentile chat latency per intent | 122 ms |
 | Billed model cost for the run | $0.00 |
 | Supplemental guardrail controls | 2/2 passed |
 

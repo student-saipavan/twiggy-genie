@@ -756,9 +756,21 @@ test('natural delivery, spice and allergy wording keeps every selected dish with
   });
 });
 
-test('simple sweet searches desserts and distinguishes under ₹100 from ₹100 or less', async (t) => {
+test('sweet and desert search desserts and respect strict and inclusive budgets', async (t) => {
   const { user } = await fixture(t);
   const shopper = await user({ city: 'Bengaluru' });
+  const typo = await shopper.send('i want desert under 1000');
+  const desserts = typo.find((event) => event.type === 'suggestions');
+  assert(desserts?.suggestions.length, text(typo));
+  assert(desserts.suggestions.every(({ name, price_paise }) =>
+    /brownie|gulab jamun|rasmalai|custard|chikki/i.test(name) && price_paise < 100_000));
+  assert.deepEqual((await shopper.cart()).items, []);
+
+  const hyderabad = await user({ city: 'Hyderabad' });
+  const unavailable = await hyderabad.send('i want desert under 1000');
+  assert.match(text(unavailable), /couldn’t find an available dessert/i);
+  assert(!used(unavailable, 'add_to_cart'));
+
   const noMatch = await shopper.send('I want simple sweet under Rs 100');
   assert.match(text(noMatch), /couldn’t find an available dessert/i);
   assert(!noMatch.some((event) => event.type === 'suggestions'));
@@ -828,7 +840,7 @@ test('Genie keeps the original budget when the user follows up with a different 
   assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
 });
 
-test('the configured interpreter can suggest a dish while explicit limits and approval stay in Genie', async (t) => {
+test('the configured interpreter recovers unfamiliar wording after a local miss without adding a dish', async (t) => {
   const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
@@ -858,16 +870,25 @@ test('the configured interpreter can suggest a dish while explicit limits and ap
   const browsed = await shopper.send('I want spicy food under ₹500');
   assert(browsed.some((event) => event.type === 'suggestions'));
   assert.deepEqual((await shopper.cart()).items, []);
+  assert.equal(requests.length, 0);
 
-  const first = await shopper.send('I would love a meal under ₹300, no peanuts');
-  const quote = preview(first);
-  assert(quote.total_paise < 30_000);
+  const first = await shopper.send('Order briyany under ₹300, no peanuts');
+  const offer = first.find((event) => event.type === 'suggestions');
+  assert(offer?.suggestions.length, text(first));
+  assert(offer.suggestions.every(({ name, price_paise, allergens }) =>
+    /Veg Dum Biryani/i.test(name) && price_paise < 30_000 && !allergens.includes('peanut')));
+  assert(!used(first, 'add_to_cart'));
+  assert.deepEqual((await shopper.cart()).items, []);
   assert.deepEqual(first.at(-1), { type: 'done', usage: { input_tokens: 120, output_tokens: 18 } });
-  assert.equal(requests.length, 2);
-  assert.deepEqual(requests[1].messages.filter(({ role }) => role === 'user').map(({ content }) => content),
-    ['I would love a meal under ₹300, no peanuts']);
+  assert.deepEqual(requests[0].messages.filter(({ role }) => role === 'user').map(({ content }) => content),
+    ['Order briyany under ₹300, no peanuts']);
+
+  const selection = await shopper.send('Add option 1');
+  const quote = preview(selection);
+  assert(quote.total_paise < 30_000);
+  assert.equal(quote.items[0].dish_id, offer.suggestions[0].dish_id);
   assert.deepEqual((await shopper.cart()).constraints.exclude_allergens, ['peanut']);
   assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
   assert(placed(await shopper.send('yes', quote.approval_id)));
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 1);
 });

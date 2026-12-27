@@ -4,6 +4,7 @@ import { allergenList, dietInput } from '../accounts/validation.js';
 const numberWords = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const countPattern = '(\\d{1,2}|zero|one|two|three|four|five|six|seven|eight|nine|ten)';
 const cuisines = ['South Indian', 'North Indian', 'Street Food', 'Chinese', 'Biryani', 'Healthy', 'Desserts', 'Seafood'];
+const dessertCategory = /^(?:(?:a\s+)?(?:simple|plain)\s+)?(?:desserts?|deserts?|sweets?)$/i;
 
 export const foodRequest = z.strictObject({
   query: z.string().trim().min(1).max(100).optional(),
@@ -175,14 +176,14 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
     .replace(highSpicePreference, ' ')
     .replace(mildSpicePreference, ' ')
     .replace(anyDishPhrase, ' ')
-    .replace(/^\s*(?:a\s+)?(?:simple|plain)\s+(?=(?:(?:veg(?:etarian)?\s+)?biryani|sweets?|desserts?)\b)/i, '')
+    .replace(/^\s*(?:a\s+)?(?:simple|plain)\s+(?=(?:veg(?:etarian)?\s+)?biryani\b)/i, '')
     .replace(ingredientFree, ' ')
     .replace(/\b(?:whatever (?:they|you) recommend|that arrives|within|arrives|budget|food|meals?|options?|dinner|lunch|vegetarian|non[- ]?veg(?:etarian)?|eggetarian|jain|nice|something|anything|light|spicy|quick|fast|mild|less|an?|some|veg only|i am|i.m|i)\b/gi, ' ')
     .replace(/\b(?:for|and|with)\s*[,.!?;]*$/i, ' '));
   const vegetarianBiryani = food.diet === 'veg' && /^(?:veg )?biryani$/i.test(dishDescription);
   const query = vegetarianBiryani ? 'biryani' : /^(?:veg(?: only)?|only(?: veg)?)$/i.test(dishDescription) ? '' : dishDescription;
   const cuisine = vegetarianBiryani ? undefined : cuisines.find((item) => query.toLowerCase() === item.toLowerCase())
-    ?? (/^(?:dessert|sweet|sweets)$/i.test(query) ? 'Desserts' : /^(?:salad|healthy)$/i.test(query) ? 'Healthy' : undefined);
+    ?? (dessertCategory.test(query) ? 'Desserts' : /^(?:salad|healthy)$/i.test(query) ? 'Healthy' : undefined);
   if (!from && !cuisine && !/[a-z]{2}/i.test(query) && !Object.keys(cartRestrictions(food)).length
       && food.min_spice_level === undefined && food.max_spice_level === undefined) return { kind: 'clarify' };
   if (!from && !cuisine && /^(?:hi|hey|hello|what can you do|thanks|thank you|okay|ok|order|anything good)$/i.test(query)) return { kind: 'clarify' };

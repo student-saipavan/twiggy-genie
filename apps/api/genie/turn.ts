@@ -150,19 +150,22 @@ export async function runGenieTurn(input: {
   let plan: ChatPlan = input.group_suggestion_id ? { kind: 'group', suggestionId: input.group_suggestion_id }
     : localPlan(message, { ...explicit });
   let usage = noModelUsage;
-  if (options.interpret && (plan.kind === 'find' || plan.kind === 'clarify')) {
+  let triedModel = false;
+  async function interpretSearch() {
+    if (!options.interpret || triedModel) return;
+    triedModel = true;
     try {
       const interpreted = await options.interpret(message, explicit, options.signal);
       usage = interpreted.usage;
-      if (plan.kind === 'find' && !plan.add) {
-        if (interpreted.plan.kind === 'find') plan = { ...interpreted.plan, add: false };
-      } else if (interpreted.plan.kind !== 'clarify' || plan.kind === 'clarify') {
-        plan = interpreted.plan;
-      }
+      if (interpreted.plan.kind === 'find') return { ...interpreted.plan.food, ...explicit, quantity: interpreted.plan.food.quantity };
     } catch (error) {
       if (options.signal.aborted) throw error;
       console.warn('Twiggy Genie is using its local interpreter for this turn.');
     }
+  }
+  if (plan.kind === 'clarify') {
+    const food = await interpretSearch();
+    if (food) plan = { kind: 'find', add: false, food };
   }
 
   async function execute() {
@@ -335,34 +338,44 @@ export async function runGenieTurn(input: {
       case 'find': {
         const { add } = plan;
         const budget = explicit.max_total_paise ?? state.pendingSearchBudgetPaise ?? plan.food.max_total_paise;
-        const food = budget === undefined ? plan.food : { ...plan.food, max_total_paise: budget };
+        let food = budget === undefined ? plan.food : { ...plan.food, max_total_paise: budget };
         if (budget !== undefined) state.pendingSearchBudgetPaise = budget;
         delete state.options;
         if (food.quantity < 1 || food.quantity > 50) return reply('How many portions would you like? I can add between 1 and 50.');
         if (cart.restaurant && food.restaurant && !cart.restaurant.name.toLowerCase().includes(food.restaurant.toLowerCase())) {
           return reply(`Your cart is from ${cart.restaurant.name}. Would you like to clear it before ordering from ${food.restaurant}?`);
         }
-        const constraints = currentRestrictions(cart, food);
-        const minSpice = food.min_spice_level ?? 3;
-        const maxSpice = food.max_spice_level ?? 5;
-        const spiceLevels = food.prefer_hottest
-          ? Array.from({ length: maxSpice - minSpice + 1 }, (_, index) => maxSpice - index)
-          : [food.min_spice_level];
-        const found: GenieSuggestion[] = [];
-        for (const spiceLevel of spiceLevels) {
-          const menuFilters = filters({ ...food, min_spice_level: spiceLevel }, constraints, cart.total_paise);
-          const restaurants = cart.restaurant ? [cart.restaurant] : (await call('search_restaurants', {
-            ...menuFilters, ...(food.restaurant ? { query: food.restaurant } : {}),
-            ...(food.cuisine ? { cuisine: food.cuisine } : {}), limit: 6,
-          })).restaurants;
-          for (const restaurant of restaurants) {
-            const menu = await call('get_menu', { ...menuFilters, restaurant_id: restaurant.id });
-            const matches = suggestions(menu);
-            if (add && matches.length) return addDish(matches[0].dish_id, food);
-            found.push(...matches.slice(0, 3 - found.length));
-            if (found.length >= 3) break;
+        async function findDishes(request: FoodRequest, limit: number) {
+          const constraints = currentRestrictions(cart, request);
+          const minSpice = request.min_spice_level ?? 3;
+          const maxSpice = request.max_spice_level ?? 5;
+          const spiceLevels = request.prefer_hottest
+            ? Array.from({ length: maxSpice - minSpice + 1 }, (_, index) => maxSpice - index)
+            : [request.min_spice_level];
+          const matches: GenieSuggestion[] = [];
+          for (const spiceLevel of spiceLevels) {
+            const menuFilters = filters({ ...request, min_spice_level: spiceLevel }, constraints, cart.total_paise);
+            const restaurants = cart.restaurant ? [cart.restaurant] : (await call('search_restaurants', {
+              ...menuFilters, ...(request.restaurant ? { query: request.restaurant } : {}),
+              ...(request.cuisine ? { cuisine: request.cuisine } : {}), limit: 6,
+            })).restaurants;
+            for (const restaurant of restaurants) {
+              const menu = await call('get_menu', { ...menuFilters, restaurant_id: restaurant.id });
+              matches.push(...suggestions(menu).slice(0, limit - matches.length));
+              if (matches.length >= limit) break;
+            }
+            if (matches.length) break;
           }
-          if (found.length) break;
+          return matches;
+        }
+        let found = await findDishes(food, add ? 1 : 3);
+        if (add && found.length) return addDish(found[0].dish_id, food);
+        if (!found.length && food.query && !food.restaurant && !food.cuisine) {
+          const interpreted = await interpretSearch();
+          if (interpreted && (interpreted.cuisine || (interpreted.query && interpreted.query.toLowerCase() !== food.query.toLowerCase()))) {
+            food = { ...interpreted, ...food, query: interpreted.query, cuisine: interpreted.cuisine };
+            found = await findDishes(food, 3);
+          }
         }
         if (!found.length) {
           if (food.restaurant) {

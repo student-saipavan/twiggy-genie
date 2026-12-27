@@ -36,6 +36,9 @@ const searches: Array<[message: string, expected: Partial<FoodRequest>]> = [
   ['₹500 ke andar egg nahi chahiye veg biryani dikhao', { query: 'biryani', diet: 'veg', max_total_paise: 49_999, exclude_allergens: ['egg'] }],
   ['I want simple sweet under Rs 100', { cuisine: 'Desserts', max_total_paise: 9_999 }],
   ['I want a plain dessert for ₹100 or less', { cuisine: 'Desserts', max_total_paise: 10_000 }],
+  ['i want desert under 1000', { cuisine: 'Desserts', max_total_paise: 99_999 }],
+  ['Show simple deserts under ₹100', { cuisine: 'Desserts', max_total_paise: 9_999 }],
+  ['Show Desert Rose Cake', { query: 'Desert Rose Cake' }],
 ];
 
 test('shopping language preserves filters and keeps modifiers out of the dish query', () => {

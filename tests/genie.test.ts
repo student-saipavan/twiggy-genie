@@ -737,6 +737,66 @@ test('Genie separates Rs budgets, spice preferences and meal descriptions from d
   assert(!placed(selected));
 });
 
+test('natural delivery, spice and allergy wording keeps every selected dish within the request', async (t) => {
+  const { user } = await fixture(t);
+  const shopper = await user({ city: 'Bengaluru' });
+  const response = await shopper.send('No peanuts please, show dosa not too spicy delivered within 30 mins under ₹400');
+  const offer = response.find((event) => event.type === 'suggestions');
+  assert(offer && offer.suggestions.length >= 2, text(response));
+  assert(offer.suggestions.every(({ name, eta_minutes, spice_level, price_paise, allergens }) =>
+    /dosa/i.test(name) && eta_minutes !== null && eta_minutes <= 30 && spice_level <= 2 && price_paise < 40_000
+    && !allergens.includes('peanut')));
+  assert.deepEqual((await shopper.cart()).items, []);
+
+  const selected = await shopper.send('Add the second one');
+  assert.equal(preview(selected).items[0].dish_id, offer.suggestions[1].dish_id);
+  assert(!placed(selected));
+  assert.deepEqual((await shopper.cart()).constraints, {
+    max_total_paise: 39_999, max_eta_minutes: 30, diet: null, exclude_allergens: ['peanut'],
+  });
+});
+
+test('simple sweet searches desserts and distinguishes under ₹100 from ₹100 or less', async (t) => {
+  const { user } = await fixture(t);
+  const shopper = await user({ city: 'Bengaluru' });
+  const noMatch = await shopper.send('I want simple sweet under Rs 100');
+  assert.match(text(noMatch), /couldn’t find an available dessert/i);
+  assert(!noMatch.some((event) => event.type === 'suggestions'));
+  assert(!used(noMatch, 'add_to_cart'));
+
+  const atLimit = await shopper.send('I want a plain dessert for ₹100 or less');
+  const offer = atLimit.find((event) => event.type === 'suggestions');
+  assert(offer?.suggestions.length, text(atLimit));
+  assert(offer.suggestions.every(({ name, price_paise }) => /brownie|gulab jamun|rasmalai|custard|chikki/i.test(name)
+    && price_paise === 10_000));
+  assert.deepEqual((await shopper.cart()).items, []);
+});
+
+test('an unverified allergen in a comma-separated list blocks ordering', async (t) => {
+  const { user } = await fixture(t);
+  const shopper = await user();
+  const response = await shopper.send('Order dosa under ₹500, hold the peanuts, sesame');
+  assert.match(text(response), /catalogue cannot verify one of your allergens/i);
+  assert(!response.some((event) => event.type === 'suggestions' || event.type === 'order'));
+  assert(!used(response, 'add_to_cart'));
+  assert.deepEqual((await shopper.cart()).items, []);
+});
+
+test('a quantity request with a tighter budget cannot change the cart past that budget', async (t) => {
+  const { user } = await fixture(t);
+  const shopper = await user();
+  await shopper.seedCart(1);
+  const initial = preview(await shopper.send('Review my cart'));
+  const overBudget = await shopper.send('Make it two under ₹400', initial.approval_id);
+  assert.match(text(overBudget), /total is ₹456\.00 and your limit is ₹399\.99/i);
+  assert(!overBudget.some((event) => event.type === 'preview' && event.preview));
+  assert.equal((await shopper.cart()).items[0].quantity, 1);
+  assert(!placed(await shopper.send('yes', initial.approval_id)));
+  const replacement = preview(await shopper.send('Make it 2 please'));
+  assert.equal(replacement.items[0].quantity, 2);
+  assert.notEqual(replacement.approval_id, initial.approval_id);
+});
+
 test('a missing named restaurant is identified without switching restaurants or changing the cart', async (t) => {
   const { user, db } = await fixture(t);
   const shopper = await user({ city: 'Bengaluru', diet: 'nonveg', allergens: ['peanut'] });

@@ -39,6 +39,7 @@ export function normalizeHinglish(text: string) {
       (_match, names: string) => `no ${names.replace(/\baur\b/gi, 'and')}`)
     .replace(/(^|[,;]\s*)([\p{L}][\p{L}\p{M} -]{0,39}?)\s+(?:mat\s+daa?l(?:na|o)|nahi chahiye)(?=[,.!?;]|$)/giu, '$1no $2')
     .replace(/\bkam\s+(?:teekha|tikha|spicy)\b/gi, 'less spicy')
+    .replace(/\bsabse\s+(?:teekha|tikha|teekhi|spicy)\b/gi, 'most spicy')
     .replace(/\b(?:teekha|tikha|teekhi)\b/gi, 'spicy')
     .replace(/\bkuch\b/gi, 'something');
 

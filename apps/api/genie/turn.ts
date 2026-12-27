@@ -368,8 +368,9 @@ export async function runGenieTurn(input: {
           if (food.restaurant) {
             return reply(`I couldn’t find an available match from ${food.restaurant} within your preferences and limits. Which other restaurants should I check?`);
           }
-          const detail = food.query ? ` for “${food.query}”` : '';
-          return reply(`I couldn’t find an available match${detail} within your preferences and limits. ${budget === undefined
+          const match = food.query ? `an available match for “${food.query}”`
+            : food.cuisine === 'Desserts' ? 'an available dessert' : 'an available match';
+          return reply(`I couldn’t find ${match} within your preferences and limits. ${budget === undefined
             ? 'Would you like to try a different dish?'
             : 'Would you like to try a different dish or change your budget?'}`);
         }

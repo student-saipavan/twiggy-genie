@@ -23,7 +23,7 @@
     "test:commerce": "tsx --test tests/commerce.test.ts",
     "test:orders": "tsx --test tests/orders.test.ts",
     "test:mcp": "tsx --test tests/mcp.test.ts",
-    "test:genie": "tsx --test tests/genie.test.ts",
+    "test:genie": "tsx --test tests/genie-intent.test.ts tests/genie.test.ts",
     "eval:genie": "tsx scripts/eval/genie.ts",
     "typecheck": "tsc --noEmit"
   },

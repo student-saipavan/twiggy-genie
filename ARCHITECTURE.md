@@ -74,12 +74,20 @@ A group invitation is a time-limited link for one restaurant. The guest page exp
 
 ## Admin access
 
-The `/admin` page uses `/api/admin` and a separate HTTP-only session cookie scoped to that API. Admin accounts and sessions have dedicated tables. An operator creates accounts with `npm run db:create-admin`. Public signup continues to create customer accounts for Genie.
+The `/admin` page signs in through `POST /api/admin/auth/login`. It uses a separate eight-hour, `HttpOnly`, `SameSite=Strict` session cookie scoped to `/api/admin`. Render uses HTTPS and sets the cookie's `Secure` flag. PostgreSQL stores salted scrypt password hashes in `admins` and session-token digests in `admin_sessions`. An operator creates admin accounts with `npm run db:create-admin`. Public signup creates customer accounts for Genie.
 
 The dashboard updates the availability field used by search, cart validation, and checkout. The order detail view uses the saved receipt and the same simulator as customer tracking. It links to the registered customer's activity. Customer activity records account, cart, and order events. MCP activity records the tool, outcome, session type, time, duration, and optional order reference or result code. These views expose operational metadata while keeping raw chat, tool arguments, credentials, and confirmation IDs private. Listings use 10-entry pages.
 
 ## Deployment and verification
 
 In development, Next.js proxies `/api` to the Express process. The deployment entry in [apps/server.ts](apps/server.ts) handles `/api`, `/mcp`, and `/health` with Express, then serves the remaining routes through Next.js. The [Render Blueprint](render.yaml) provisions the web service and prepares the dataset archive during build. Prisma applies migrations over the direct Neon connection, and seeding and application queries use the pooled connection. Both connection strings are private Render environment settings. The web UI and MCP retain one public HTTPS origin.
+
+### Cutover to Neon
+
+The migration applied the same schema to Neon and copied registered users, their profiles, orders, and Genie history along with the catalogue. User IDs and order IDs were preserved. Each selected table was checked by comparing row counts and ordered content checksums before the Render configuration changed. A brief pause on source writes let the final copy include the latest changes.
+
+Session records and bearer tokens stayed in Render Postgres. Customers need to sign in again with their existing passwords. Carts, pending approvals, group invites, eval accounts, and historical activity records also stayed in the source database. The operator provisioned the admin separately on Neon. New admin sessions and activity records are stored there.
+
+The cutover check confirmed that `/health` reached the database, a live Genie request recorded a two-dosa preview in Neon, and an authenticated MCP client listed all eight tools. The admin smoke check covered sign-in, sign-out, order details, and the two activity views.
 
 The evaluation runner sends official sample intents through the streaming chat API and uses MCP to verify resulting carts and orders. The run covers the boundaries between Genie, MCP, and commerce. See the [evaluation results](README.md#genie-evaluation) for the measured run and regression cases, and the [MCP guide](docs/mcp.md#verify-with-mcp-inspector) for the external client check.

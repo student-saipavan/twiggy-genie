@@ -28,7 +28,6 @@ const dishDiet = { veg: 'Vegetarian', egg: 'Contains egg', nonveg: 'Non-vegetari
 const orderStages = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
 const messageTime = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
 const messageDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' });
-const dishQuantities = Array.from({ length: maxDishQuantity }, (_, index) => index + 1);
 
 function allergenName(value: string) {
   return allergenLabels[value as keyof typeof allergenLabels] ?? value.replaceAll('_', ' ');
@@ -65,12 +64,16 @@ function DishOption({ dish, index, busy, add }: { dish: GenieSuggestion; index: 
     <div className="dish-action">
       <strong>{price}{add && quantity > 1 && <small> each</small>}</strong>
       {add && <>
-        <label className="dish-quantity">Quantity
-          <select aria-label={`Quantity for ${dish.name}, option ${position}`} value={quantity} disabled={busy}
-            onChange={(event) => setQuantity(Number(event.target.value))}>
-            {dishQuantities.map((count) => <option key={count} value={count}>{count}</option>)}
-          </select>
-        </label>
+        <div className="dish-quantity" role="group" aria-label={`Quantity for ${dish.name}, option ${position}`}>
+          <span aria-hidden="true">Quantity</span>
+          <div className="quantity-stepper">
+            <button type="button" aria-label={`Decrease ${dish.name} quantity`} disabled={busy || quantity <= 1}
+              onClick={() => setQuantity((count) => Math.max(1, count - 1))}>−</button>
+            <span aria-live="polite" aria-atomic="true"><span className="sr-only">Quantity </span>{quantity}</span>
+            <button type="button" aria-label={`Increase ${dish.name} quantity`} disabled={busy || quantity >= maxDishQuantity}
+              onClick={() => setQuantity((count) => Math.min(maxDishQuantity, count + 1))}>+</button>
+          </div>
+        </div>
         <button type="button" className="secondary dish-add" disabled={busy}
           aria-label={`Add ${quantity > 1 ? `${quantity} portions of ` : ''}${dish.name}, ${total}, option ${position}`}
           onClick={(event) => add(quantity, event.detail === 0)}>{quantity > 1 ? `Add ${total}` : 'Add'}</button>
@@ -214,11 +217,11 @@ function CartPanel({ cart, busy, expanded, error, send, close, dismiss, showPrev
                 <span className="cart-diet">{dishDiet[dish.veg_type]}</span>
               </div>
               <div className="cart-line-bottom">
-                <div className="cart-stepper" aria-label={`Quantity for ${dish.name}`}>
+                <div className="quantity-stepper" role="group" aria-label={`Quantity for ${dish.name}`}>
                   <button type="button" aria-label={`Decrease ${dish.name} quantity`} disabled={busy}
                     onClick={() => send(`Set ${dish.name} quantity to ${quantity - 1}`)}>−</button>
                   <span>{quantity}</span>
-                  <button type="button" aria-label={`Increase ${dish.name} quantity`} disabled={busy || quantity >= 50}
+                  <button type="button" aria-label={`Increase ${dish.name} quantity`} disabled={busy || quantity >= maxDishQuantity}
                     onClick={() => send(`Set ${dish.name} quantity to ${quantity + 1}`)}>+</button>
                 </div>
                 <span>{formatPaise(line_total_paise)}</span>

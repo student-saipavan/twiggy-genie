@@ -60,11 +60,17 @@ Use the site URL and its `/mcp` URL for the submission. Run the [Inspector check
 
 The free web service can take about a minute to wake after inactivity. Neon Free also suspends idle database compute and resumes it when a query arrives. [Render free plan limits](https://render.com/docs/free) · [Neon free plan limits](https://neon.com/docs/introduction/plans)
 
+### Live database migration
+
+Twiggy moved from Render Postgres to Neon Free while keeping the same Genie and MCP URLs. The verified copy included **2 registered customers, 42 saved chat turns, 4 orders, 120 restaurants, and 3,000 dishes**. Customer profiles and existing passwords carried over. Sign in again to restore your chat history and issue a fresh MCP token for external clients. Active carts, pending checkout previews, group links, and earlier activity logs stayed in the source database.
+
+After the switch, a live two-dosa request produced a preview and saved its chat turn in Neon. An authenticated MCP client listed all eight typed tools and read the test cart. The preview stayed pending approval.
+
 ## Order with Genie
 
 Try **“I want spicy food under ₹500”** for one eligible recommendation. Ask **“Show another”** for the next match or **“Show me the top 4 paneer dishes under ₹500”** for a ranked list. Genie shows up to the requested number of eligible dishes. Cards show the price, prep time, dish rating, and delivery estimate when available. Ask for the cheapest, highest-rated, or fastest option to change the ranking. Fastest delivery requires a saved delivery pin.
 
-To try multiple portions, set your city to **Bengaluru** and ask **“Show me dosas under ₹1,000.”** Select **2** under **Quantity** and press **Add**. You can also type **“Add 2 dosas”** directly. Genie checks the total for both portions before updating the cart and preparing a preview. For an item already in the cart, say **“Make it two”** or use the cart quantity controls. You can also say **“Swap the biryani for something less spicy.”**
+To try multiple portions, set your city to **Bengaluru** and ask **“Show me dosas under ₹1,000.”** Use **+** or **−** on the dish card to set the quantity to **2**, then press **Add**. You can also type **“Add 2 dosas”** directly. Genie checks the total for both portions before updating the cart and preparing a preview. For an item already in the cart, say **“Make it two”** or use the cart quantity controls. You can also say **“Swap the biryani for something less spicy.”**
 
 When a material detail is unclear, Genie asks a focused question. The checkout preview shows the items, quantities, total, and available ETA. Reply **yes** to approve it. Totals above ₹2,000 require a second **yes** after Genie shows the amount again. If you declined and want to review the same cart later, ask for a **“new preview.”**
 
@@ -132,9 +138,15 @@ Select a customer's email in **Orders** to open that customer's activity timelin
 
 Click an order ID in **Orders** to open its details. The itemized bill uses the prices and quantities saved at checkout. The status timeline shows the simulator stages reached so far, including cancellation when applicable. Use **Refresh details** to check for a status change and **View customer activity** to open the registered customer's timeline.
 
-In **User activity**, search registered customers by email and open a customer's timeline. It records signups, sign-ins, sign-outs, profile updates, MCP token creation, Genie messages, cart changes, and orders placed or cancelled. The timeline shows event labels, timestamps in IST, and order IDs. It omits chat content, addresses, credentials, and automated eval accounts. Existing signups and orders are imported from their stored timestamps. Other events start when the migration is installed.
+In **User activity**, search registered customers by email and open a customer's timeline. It records signups, sign-ins, sign-outs, profile updates, MCP token creation, Genie messages, cart changes, and orders placed or cancelled. The timeline shows event labels, timestamps in IST, and order IDs. It omits chat content, addresses, credentials, and automated eval accounts. On the live deployment, activity recording began at the Neon cutover. Older migrated orders are available in **Orders** and their order-detail pages.
 
-In **MCP activity**, click a customer’s email to open their tool history, newest first. You can also open it from **User activity**. The account list includes registered customers with zero calls and evaluation accounts with recorded calls. Each entry shows the tool, its outcome, the authenticated session type, the time and duration, and an order ID or result code when available. For example, a rejected cart update can show `ALLERGEN_CONFLICT`. The history covers calls that reach one of the eight tool handlers after the migration and excludes raw tool arguments, chat messages, credentials, and confirmation IDs.
+In **MCP activity**, click a customer’s email to open their tool history, newest first. You can also open it from **User activity**. The account list includes registered customers with zero calls and evaluation accounts with recorded calls. Each entry shows the tool, its outcome, the authenticated session type, the time and duration, and an order ID or result code when available. For example, a rejected cart update can show `ALLERGEN_CONFLICT`. The history covers calls that reach one of the eight tool handlers and excludes raw tool arguments, chat messages, credentials, and confirmation IDs.
+
+### Live admin sign-in
+
+The operator provisioned the live admin account on Neon after the migration. Use the operator-provided credentials at the [Render admin sign-in](https://twiggy-genie-zp1v.onrender.com/admin). Sign-in and sign-out, protected access, the restaurant list, all four migrated orders, itemized bills, status timelines, and the customer and MCP activity views were verified on Render.
+
+To add an admin to a deployed instance, run `npm run db:create-admin` with the instance's `DATABASE_URL`, `TWIGGY_ADMIN_EMAIL`, and a `TWIGGY_ADMIN_PASSWORD` of 12–128 characters supplied in a private environment. The command creates an account and reports a duplicate if that email is already registered. Use the demo credentials below for local setup only.
 
 ### Local demo sign-in
 
@@ -153,8 +165,6 @@ try { npm.cmd run db:create-admin } finally {
   Remove-Item Env:TWIGGY_ADMIN_EMAIL, Env:TWIGGY_ADMIN_PASSWORD
 }
 ```
-
-For the deployed dashboard, use the email and password provisioned by the operator. Keep those credentials private. To provision a deployed admin, run `npm run db:create-admin` against the deployed database with `TWIGGY_ADMIN_EMAIL` and a unique `TWIGGY_ADMIN_PASSWORD` of 12–128 characters supplied through a private environment. The command creates an account and reports a duplicate if that email is already registered. The dashboard uses a separate admin session, and customer signup stays on the main Genie page.
 
 ## API checks
 

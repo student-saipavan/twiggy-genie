@@ -485,6 +485,8 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
               {turn.assistant && <p className="genie-answer"><span className="sr-only">Genie: </span>{turn.assistant}</p>}
               {turn.weatherSource === 'open-meteo' && <a className="genie-note" href="https://open-meteo.com/"
                 target="_blank" rel="noreferrer">Weather by Open-Meteo</a>}
+              {turn.weatherSource === 'met-norway' && <a className="genie-note" href="https://api.met.no/doc/License"
+                target="_blank" rel="noreferrer">Forecast by MET Norway</a>}
               {turn.tools.length > 0 && (
                 <details className="tool-trace">
                   <summary>{turn.tools.length} tool {turn.tools.length === 1 ? 'call' : 'calls'}</summary>

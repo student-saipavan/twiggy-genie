@@ -10,10 +10,8 @@ export function mealPicks(now: Date) {
   return { name: 'dinner', matches: /\b(?:thali|curry|biryani|rice|roti|pulao|dal|masala)\b/i };
 }
 
-const rainyCodes = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99]);
-
-export function weatherPicks({ temperatureC, code }: CurrentWeather) {
-  if (rainyCodes.has(code)) {
+export function weatherPicks({ temperatureC, rainy }: CurrentWeather) {
+  if (rainy) {
     return { condition: 'rainy weather', matches: /\b(?:soup|sambar|rasam|momos|pakora|samosa|khichdi|chai)\b/i };
   }
   if (temperatureC >= 30) {

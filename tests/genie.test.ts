@@ -237,6 +237,42 @@ test('meal ideas prioritize rainy-day dishes from the user’s city without bypa
   assert.equal(requests[1].searchParams.get('latitude'), '17.385');
 });
 
+test('a rejected primary weather request uses the current MET Norway forecast for meal ideas', async (t) => {
+  const requests: URL[] = [];
+  const weatherForCity = createWeatherLookup(async (input, init) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    if (url.hostname === 'api.open-meteo.com') return new Response(null, { status: 429 });
+    assert.equal(url.hostname, 'api.met.no');
+    assert.match(new Headers(init?.headers).get('user-agent') ?? '', /TwiggyGenie/);
+    const now = Date.now();
+    return Response.json({ properties: {
+      meta: { updated_at: new Date(now - 60_000).toISOString() },
+      timeseries: [
+        { time: new Date(now - 3_600_001).toISOString(), data: { instant: { details: { air_temperature: 35 } } } },
+        { time: new Date(now - 60_000).toISOString(), data: {
+          instant: { details: { air_temperature: 24 } }, next_1_hours: { summary: { symbol_code: 'rain' } },
+        } },
+        { time: new Date(now + 3_540_000).toISOString(), data: { instant: { details: { air_temperature: 30 } } } },
+      ],
+    } });
+  });
+  const { user } = await fixture(t, { orderClock: () => new Date('2026-12-23T08:00:00.000Z'), weatherForCity });
+  const shopper = await user({ city: 'Bengaluru', budget: 300, allergens: ['peanut'] });
+  const events = await shopper.send('Suggest a meal for now');
+  const offer = events.find((event) => event.type === 'suggestions');
+  assert.equal(offer?.weatherSource, 'met-norway');
+  assert.match(text(events), /hourly forecast for Bengaluru is about 24°C/);
+  assert.match(text(events), /rainy weather/);
+  assert(offer.suggestions.every(({ veg_type, allergens, price_paise }) =>
+    veg_type === 'veg' && !allergens.includes('peanut') && price_paise <= 30_000));
+  assert.equal(requests[1].searchParams.get('lat'), '12.9716');
+  assert.equal(requests[1].searchParams.get('lon'), '77.5946');
+  assert.equal((await shopper.history()).turns.at(-1)?.weatherSource, 'met-norway');
+  await shopper.send('Suggest a meal for now');
+  assert.equal(requests.length, 2);
+});
+
 test('stale weather is ignored and meal ideas still return time-based picks', async (t) => {
   const weatherForCity = createWeatherLookup(async () => Response.json({
     current: { time: Math.floor(Date.now() / 1_000) - 6_000, temperature_2m: 36, weather_code: 0 },

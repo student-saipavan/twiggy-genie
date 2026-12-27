@@ -59,7 +59,9 @@ Say **“my usual”** or **“my usual from Royal Corner 4”** to preview a di
 
 Genie understands common Romanized Hinglish phrases across turns. Try **“₹300 ke andar kuch teekha dikhao, peanuts mat dalna”**, **“option ek add karo”**, **“do kar do”**, **“paneer ki jagah kuch kam teekha do”**, or **“order cancel karo”**. **“Haan, confirm karo”** confirms only the preview currently shown. An amount above ₹2,000 still requires a second approval.
 
-Choose **Meal ideas for now** or ask **“Suggest a meal for now”**. Genie uses India time and [current weather from Open-Meteo](https://open-meteo.com/) to rank eligible dishes for the selected city. For example, it can prioritize soup or sambar when it rains. The weather request uses the city’s reference coordinates. If weather is unavailable, Genie uses time of day. Suggestions come from open restaurants and respect the customer’s diet, allergens, and budget.
+Choose **Meal ideas for now** or ask **“Suggest a meal for now”**. Genie uses India time and weather for the selected city to rank eligible dishes. For example, it can prioritize soup or sambar when it rains. Weather requests use the city’s reference coordinates. Genie prefers current conditions and can use an hourly forecast as a backup. If neither is available, it uses time of day. Suggestions come from open restaurants and respect the customer’s diet, allergens, and budget.
+
+Genie rounds the temperature and groups precipitation conditions for ranking. Weather comes from [Open-Meteo](https://open-meteo.com/) or [MET Norway (CC BY 4.0)](https://api.met.no/doc/License).
 
 To start a group order, add a dish to choose a restaurant. Open **Group order** in your cart and choose **Create group link**. Friends can use that link to send dish suggestions without an account. The host uses **Refresh suggestions** and chooses which dishes to add. The ordinary preview and approval flow places the order. The link expires after 24 hours, and the host can close it earlier. A link from the local preview is only accessible where that preview is available.
 

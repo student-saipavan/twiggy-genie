@@ -240,8 +240,13 @@ export async function runGenieTurn(input: {
           return reply('I couldn’t find anything available that fits your preferences and budget. Would you like to change your budget or try a specific dish?');
         }
         state.options = { ids: found.map(({ dish_id }) => dish_id), food };
-        emit({ type: 'suggestions', suggestions: found, ...(weather ? { weatherSource: 'open-meteo' } : {}) });
-        if (weather) reply(`It’s about ${Math.round(weather.temperatureC)}°C in ${options.city}. `);
+        emit({ type: 'suggestions', suggestions: found, ...(weather ? { weatherSource: weather.source } : {}) });
+        if (weather) {
+          const temperature = Math.round(weather.temperatureC);
+          reply(weather.source === 'met-norway'
+            ? `The current hourly forecast for ${options.city} is about ${temperature}°C. `
+            : `It’s about ${temperature}°C in ${options.city}. `);
+        }
         if (weatherMatches && weatherPreference) {
           return reply(`I’ve put dishes that suit the ${weatherPreference.condition} first. The options fit your preferences and budget. Choose one to add it.`);
         }

@@ -53,7 +53,7 @@ The simulator derives order stages from the stored placement timestamp. A cancel
 
 ### Chat shortcuts and group suggestions
 
-Genie normalizes supported Hinglish phrases before intent parsing. Confirmations still require the approval ID of the displayed preview. Meal suggestions find eligible dishes through MCP, then rank them by the India time meal window and current weather. The weather request sends city reference coordinates to Open-Meteo. Results are cached by city for five minutes and requests time out after 2.5 seconds. A failed or stale response falls back to the meal window.
+Genie normalizes supported Hinglish phrases before intent parsing. Confirmations still require the approval ID of the displayed preview. Meal suggestions find eligible dishes through MCP, then rank them by the India time meal window and weather. Weather requests send city reference coordinates to Open-Meteo or its backup, MET Norway. Each request has a 2.5-second deadline. Genie caches successful city weather results for five minutes and MET Norway’s hourly forecast for three hours. If both providers are unavailable, Genie falls back to the meal window. Provider failures log a city and error category for diagnosis.
 
 A group invitation is a time-limited link for one restaurant. The guest page exposes that restaurant's eligible menu and creates suggestions. The host's authenticated session is required to list or close the invitation and to select a suggestion. A host selection uses `add_to_cart` and `preview_order` through MCP, with the normal cart rules and explicit checkout approval.
 

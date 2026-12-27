@@ -30,13 +30,14 @@ export type GenieSuggestion = {
   allergens: string[];
 };
 export type GenieTool = McpToolName;
+export type WeatherSource = 'open-meteo' | 'met-norway';
 
 export type GenieEvent =
   | { type: 'delta'; text: string }
   | { type: 'tool'; id: number; name: GenieTool; status: 'running' | 'done' | 'error'; detail?: string }
   | { type: 'cart'; cart: GenieCart }
   | { type: 'preview'; preview: GeniePreview | null }
-  | { type: 'suggestions'; suggestions: GenieSuggestion[]; weatherSource?: 'open-meteo' }
+  | { type: 'suggestions'; suggestions: GenieSuggestion[]; weatherSource?: WeatherSource }
   | { type: 'order'; order: GenieOrder }
   | { type: 'error'; message: string }
   | { type: 'done'; usage: { input_tokens: number; output_tokens: number } };
@@ -46,7 +47,7 @@ export type GenieTurn = {
   assistant: string;
   tools: Extract<GenieEvent, { type: 'tool' }>[];
   suggestions?: GenieSuggestion[];
-  weatherSource?: 'open-meteo';
+  weatherSource?: WeatherSource;
   order?: GenieOrder;
   error?: string;
 };

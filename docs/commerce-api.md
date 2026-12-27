@@ -15,7 +15,7 @@ Run the API and seed the database using the [README](../README.md). Every route 
 
 ## Filter search and menus
 
-Use `diet`, `veg=true`, `veg_type=veg|egg|nonveg`, `jain_friendly=true`, `exclude_allergens` (comma-separated), `min_price`, `max_price`, `max_eta_minutes`, `min_spice_level`, `max_spice_level`, and `query`. Price filters are in whole rupees and use inclusive limits. `query` matches a restaurant or dish name. Requests can narrow the profile's restrictions. An allergen the dataset cannot verify returns `ALLERGEN_UNVERIFIED`.
+Use `diet`, `veg=true`, `veg_type=veg|egg|nonveg`, `jain_friendly=true`, `exclude_allergens` (comma-separated), `min_price`, `max_price`, `max_eta_minutes`, `min_spice_level`, `max_spice_level`, `query`, and `dish_query`. Price filters are in whole rupees and use inclusive limits. `query` matches a restaurant or dish name. `dish_query` requires a match in the dish name, including when `query` matches the restaurant. Requests can narrow the profile's restrictions. An allergen the dataset cannot verify returns `ALLERGEN_UNVERIFIED`.
 
 Search also supports `cuisine`, `min_rating` (restaurant rating), `open_only` (defaults to `true`), and `limit` (1–50, defaults to 20). On menus, `min_rating` filters dish ratings. The saved budget helps rank search suggestions. An explicit limit is needed to set a hard cart cap. A closed restaurant's menu is readable but its dishes cannot be added. Restaurant descriptions are excluded from these responses.
 

@@ -41,7 +41,7 @@ function filters(food: FoodRequest, constraints: CartRestrictions, alreadyInCart
     ...(max_total_paise !== undefined ? { max_price: Math.max(0, Math.floor((max_total_paise - alreadyInCart) / (food.quantity * 100))) } : {}),
     ...(food.min_spice_level !== undefined ? { min_spice_level: food.min_spice_level } : {}),
     ...(food.max_spice_level !== undefined ? { max_spice_level: food.max_spice_level } : {}),
-    ...(food.query ? { query: food.query } : {}),
+    ...(food.query ? { dish_query: food.query } : {}),
   };
 }
 
@@ -342,18 +342,27 @@ export async function runGenieTurn(input: {
         if (cart.restaurant && food.restaurant && !cart.restaurant.name.toLowerCase().includes(food.restaurant.toLowerCase())) {
           return reply(`Your cart is from ${cart.restaurant.name}. Would you like to clear it before ordering from ${food.restaurant}?`);
         }
-        const menuFilters = filters(food, currentRestrictions(cart, food), cart.total_paise);
-        const restaurants = cart.restaurant ? [cart.restaurant] : (await call('search_restaurants', {
-          ...menuFilters, ...(food.restaurant ? { query: food.restaurant } : {}),
-          ...(food.cuisine ? { cuisine: food.cuisine } : {}), limit: 6,
-        })).restaurants;
+        const constraints = currentRestrictions(cart, food);
+        const minSpice = food.min_spice_level ?? 3;
+        const maxSpice = food.max_spice_level ?? 5;
+        const spiceLevels = food.prefer_hottest
+          ? Array.from({ length: maxSpice - minSpice + 1 }, (_, index) => maxSpice - index)
+          : [food.min_spice_level];
         const found: GenieSuggestion[] = [];
-        for (const restaurant of restaurants) {
-          const menu = await call('get_menu', { ...menuFilters, restaurant_id: restaurant.id });
-          const matches = suggestions(menu);
-          if (add && matches.length) return addDish(matches[0].dish_id, food);
-          found.push(...matches.slice(0, 3 - found.length));
-          if (found.length >= 3) break;
+        for (const spiceLevel of spiceLevels) {
+          const menuFilters = filters({ ...food, min_spice_level: spiceLevel }, constraints, cart.total_paise);
+          const restaurants = cart.restaurant ? [cart.restaurant] : (await call('search_restaurants', {
+            ...menuFilters, ...(food.restaurant ? { query: food.restaurant } : {}),
+            ...(food.cuisine ? { cuisine: food.cuisine } : {}), limit: 6,
+          })).restaurants;
+          for (const restaurant of restaurants) {
+            const menu = await call('get_menu', { ...menuFilters, restaurant_id: restaurant.id });
+            const matches = suggestions(menu);
+            if (add && matches.length) return addDish(matches[0].dish_id, food);
+            found.push(...matches.slice(0, 3 - found.length));
+            if (found.length >= 3) break;
+          }
+          if (found.length) break;
         }
         if (!found.length) {
           if (food.restaurant) {
@@ -367,6 +376,7 @@ export async function runGenieTurn(input: {
         state.options = { ids: found.map(({ dish_id }) => dish_id), food };
         emit({ type: 'suggestions', suggestions: found });
         return reply(hinglish ? 'Yeh options aapki preferences se match karte hain. Cart mein add karne ke liye ek choose karein.'
+          : food.prefer_hottest ? 'Here are the spiciest matches I found. Choose one to add it to your cart.'
           : 'Here are the matches I found. Choose one to add it to your cart.');
       }
     }

@@ -23,7 +23,7 @@ The menu example uses the Hyderabad profile from the README. Inspector 2.12.0 ve
 
 | Tool | Arguments | Success result |
 | --- | --- | --- |
-| `search_restaurants` | Optional `cuisine`, `query`, `diet`, `veg`, `veg_type`, `jain_friendly`, `exclude_allergens`, `min_price`, `max_price`, `min_rating`, `max_eta_minutes`, `min_spice_level`, `max_spice_level`, `open_only`, and `limit` | Matching restaurants in the authenticated user's city. |
+| `search_restaurants` | Optional `cuisine`, `query`, `dish_query`, `diet`, `veg`, `veg_type`, `jain_friendly`, `exclude_allergens`, `min_price`, `max_price`, `min_rating`, `max_eta_minutes`, `min_spice_level`, `max_spice_level`, `open_only`, and `limit` | Matching restaurants in the authenticated user's city. Use `dish_query` to require a match in the dish name. |
 | `get_menu` | `restaurant_id` plus the dish filters from search. | Restaurant and matching dishes. |
 | `add_to_cart` | `dish_id` and optional `quantity` for an add. Supports the operations and fields in [Edit a cart](commerce-api.md#edit-a-cart). | Updated cart with its version, total, ETA, and constraints. |
 | `view_cart` | Empty object. | Current cart. |

@@ -45,12 +45,15 @@ function matchingDishes(
   restrictions: ReturnType<typeof restrictionsFor>,
 ) {
   const query = filters.query?.toLowerCase();
+  const dishQuery = filters.dish_query?.toLowerCase();
   const restaurantMatches = query && restaurant.name.toLowerCase().includes(query);
   return restaurant.dishes.filter((dish) => {
     if (checkFood(dish, restrictions)) return false;
     if ((filters.veg && dish.vegType !== 'veg') || (filters.veg_type && dish.vegType !== filters.veg_type)) return false;
     if (filters.jain_friendly && (dish.vegType !== 'veg' || !dish.jainFriendly)) return false;
-    if (query && !restaurantMatches && !dish.name.toLowerCase().includes(query)) return false;
+    const name = dish.name.toLowerCase();
+    if (dishQuery && !name.includes(dishQuery)) return false;
+    if (query && !restaurantMatches && !name.includes(query)) return false;
     if (dish.price < (filters.min_price ?? 0) || dish.price > (filters.max_price ?? Infinity)) return false;
     if (dish.spiceLevel < (filters.min_spice_level ?? 0) || dish.spiceLevel > (filters.max_spice_level ?? 5)) return false;
     if (dish.rating < (filters.min_rating ?? 0)) return false;

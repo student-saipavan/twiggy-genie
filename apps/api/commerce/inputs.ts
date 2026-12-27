@@ -23,6 +23,7 @@ const dishFilters = {
   min_spice_level: queryNumber(z.int().min(0).max(5)).optional(),
   max_spice_level: queryNumber(z.int().min(0).max(5)).optional(),
   query: z.string().trim().min(1).max(100).optional(),
+  dish_query: z.string().trim().min(1).max(100).optional(),
 };
 
 function checkRange(filters: z.output<typeof menuFields>, context: z.RefinementCtx) {

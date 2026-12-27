@@ -705,6 +705,38 @@ test('a broad “I want” request offers dishes before changing the cart', asyn
   assert(placed(await shopper.send('yes', quote.approval_id)));
 });
 
+test('Genie separates Rs budgets, spice preferences and meal descriptions from dish names', async (t) => {
+  const { user } = await fixture(t);
+  const shopper = await user({ diet: 'nonveg', allergens: ['peanuts'] });
+  const vegetarian = await user({ allergens: ['peanuts'] });
+  const requests = [
+    { account: shopper, message: 'I want chicken under Rs 300', budget: 300, name: /chicken/i },
+    { account: vegetarian, message: 'any dish under 300 most spicy', budget: 300, spice: 5 },
+    { account: vegetarian, message: 'any dish under 1000 more spicy', budget: 1_000, spice: 5 },
+    { account: shopper, message: 'simple veg biryani under 500', budget: 500, name: /biryani/i },
+  ];
+  for (const { account, message, budget, name, spice } of requests) {
+    const response = await account.send(message);
+    const offer = response.find((event) => event.type === 'suggestions');
+    assert(offer?.suggestions.length, text(response));
+    for (const dish of offer.suggestions) {
+      assert(dish.price_paise < budget * 100);
+      assert(!dish.allergens.includes('peanut'));
+      if (name) assert.match(dish.name, name);
+      if (spice !== undefined) assert.equal(dish.spice_level, spice);
+      if (message.includes('veg biryani') || account === vegetarian) assert.equal(dish.veg_type, 'veg');
+    }
+    assert(!used(response, 'add_to_cart'));
+    assert(!used(response, 'place_order'));
+    assert.deepEqual((await account.cart()).items, []);
+  }
+  const selected = await shopper.send('Add option 1');
+  const quote = preview(selected);
+  assert(quote.total_paise < 50_000);
+  assert.equal(quote.approval_step, 'first');
+  assert(!placed(selected));
+});
+
 test('a missing named restaurant is identified without switching restaurants or changing the cart', async (t) => {
   const { user, db } = await fixture(t);
   const shopper = await user({ city: 'Bengaluru', diet: 'nonveg', allergens: ['peanut'] });

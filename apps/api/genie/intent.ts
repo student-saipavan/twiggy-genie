@@ -14,6 +14,7 @@ export const foodRequest = z.strictObject({
   max_eta_minutes: z.int().min(1).max(1_440).optional(),
   min_spice_level: z.int().min(0).max(5).optional(),
   max_spice_level: z.int().min(0).max(5).optional(),
+  prefer_hottest: z.boolean().optional(),
   diet: dietInput.optional(),
   exclude_allergens: allergenList.optional(),
 });
@@ -51,8 +52,10 @@ function limit(value: string | undefined, maximum: number) {
   return Number.isFinite(parsed) && parsed <= maximum ? parsed : undefined;
 }
 
-const moneyPattern = /(?:\b(?:under|below|less than|up to|at most|max(?:imum)?|budget(?: of| is)?|within)\s*₹?\s*((?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?)(?![\d]|[,.]\d|\s*(?:min(?:ute)?s?\b|hours?\b))|₹\s*(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{1,2})?)\s*(?:rupees|inr)\b)/i;
+const moneyPattern = /(?:\b(?:under|below|less than|up to|at most|max(?:imum)?|budget(?: of| is)?|within)\s*(?:₹|\brs\.?|\binr)?\s*((?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?)(?![\d]|[,.]\d|\s*(?:min(?:ute)?s?\b|hours?\b))(?:\s*(?:rupees?|inr|rs)\b)?|(?:₹|\brs\.?|\binr)\s*(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{1,2})?)\s*(?:rupees?|inr|rs)\b)/i;
 const etaPattern = /\b(?:within|in|under|by|less than|at most)?\s*(\d{1,4})\s*(?:minutes?|mins?)\b/i;
+const highSpicePreference = /\b(?:(?:the\s+)?most spicy|more spicy|spiciest)\b/i;
+const anyDishPhrase = /\bany\s+(?:dish(?:es)?|foods?|meals?)\b/i;
 const knownAllergen = /\b(?:tree nuts?|peanuts?|groundnuts?|nuts?|dairy|milk|eggs?|gluten|shellfish|prawns?|shrimp|crabs?|soy(?:a|beans?)?)\b/gi;
 const restrictionPhrase = /\b(?:allergic to|allerg(?:y|ies)\s*(?:to|:)|without|avoid|no)\s+([^,.!?;]+?)(?=\s+(?:under|within|that|because|in \d|and i|i am|i'm|i’m|please)\b|[,.!?;]|$)/gi;
 const allergenListPhrase = new RegExp(
@@ -85,7 +88,8 @@ export function extractFood(text: string): FoodRequest {
   for (const match of lowered.matchAll(/\b(gluten|dairy|milk|egg|peanut|nut|soy|shellfish)[ -]free\b/g)) avoid.push(match[1]);
   const allergens = allergenList.safeParse([...new Set(avoid)]);
   const mild = /\b(?:mild|not spicy|less spicy|low spice|no spice|bland)\b/.test(lowered);
-  const spicy = !mild && /\b(?:spicy|high spice|extra hot|teekha|tikha)\b/.test(lowered);
+  const preferHottest = !mild && highSpicePreference.test(text);
+  const spicy = !mild && (preferHottest || /\b(?:spicy|high spice|extra hot|teekha|tikha)\b/.test(lowered));
   return {
     quantity: 1,
     ...(rupees !== undefined ? { max_total_paise: Math.max(0, Math.round(rupees * 100) - (/^\s*(?:under|below|less than)\b/i.test(money![0]) ? 1 : 0)) } : {}),
@@ -94,6 +98,7 @@ export function extractFood(text: string): FoodRequest {
     ...(avoid.length ? { exclude_allergens: allergens.success ? allergens.data : ['unverified ingredient'] } : {}),
     ...(mild ? { max_spice_level: 2 } : {}),
     ...(spicy ? { min_spice_level: 3 } : {}),
+    ...(preferHottest ? { prefer_hottest: true } : {}),
   };
 }
 
@@ -148,16 +153,23 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
   if (from) description = description.replace(from[0], '');
   if (countPrefix) description = description.replace(countPrefix[0], '');
   if (countSuffix) description = description.replace(countSuffix[0], '');
-  const query = foodName(description
+  const dishDescription = foodName(description
     .replace(/^(?:(?:can you|could you|please)\s+)*(?:order|add|find|show|suggest|recommend|get me|give me|i want|i.d like|i.ll have)\s+(?:me\s+)?/i, '')
+    .replace(highSpicePreference, ' ')
+    .replace(anyDishPhrase, ' ')
+    .replace(/^\s*(?:a\s+)?(?:simple|plain)\s+(?=(?:veg(?:etarian)?\s+)?biryani\b)/i, '')
     .replace(/\b(?:whatever (?:they|you) recommend|that arrives|within|arrives|budget|food|meals?|options?|dinner|lunch|vegetarian|non[- ]?veg(?:etarian)?|eggetarian|jain|nice|something|anything|light|spicy|(?:gluten|dairy|milk|egg|peanut|nut|soy|shellfish)[ -]free|quick|fast|mild|less|an?|some|veg only|i am|i.m|i)\b/gi, ' '));
-  const cuisine = cuisines.find((item) => query.toLowerCase() === item.toLowerCase())
+  const vegetarianBiryani = food.diet === 'veg' && /^(?:veg )?biryani$/i.test(dishDescription);
+  const query = vegetarianBiryani ? 'biryani' : dishDescription;
+  const cuisine = vegetarianBiryani ? undefined : cuisines.find((item) => query.toLowerCase() === item.toLowerCase())
     ?? (/^(?:dessert|sweet|sweets)$/i.test(query) ? 'Desserts' : /^(?:salad|healthy)$/i.test(query) ? 'Healthy' : undefined);
   if (!from && !cuisine && !/[a-z]{2}/i.test(query) && !Object.keys(cartRestrictions(food)).length
       && food.min_spice_level === undefined && food.max_spice_level === undefined) return { kind: 'clarify' };
   if (!from && !cuisine && /^(?:hi|hey|hello|what can you do|thanks|thank you|okay|ok|order|anything good)$/i.test(query)) return { kind: 'clarify' };
   const asksForOptions = /^(?:find|show|suggest|recommend|what.*(?:available|options)|browse)\b/i.test(normalized)
-    || (/^i\s+want\b/i.test(normalized) && (!query || cuisine !== undefined));
+    || (/^i\s+want\b/i.test(normalized) && (!query || cuisine !== undefined || /^chicken$/i.test(query)))
+    || (!/^(?:(?:can you|could you|please)\s+)*(?:order|add|get me|give me)\b/i.test(normalized)
+      && (vegetarianBiryani || anyDishPhrase.test(normalized)));
   return {
     kind: 'find', add: !asksForOptions,
     food: { ...food, ...(from ? { restaurant: foodName(from[1]).slice(0, 100) } : {}),

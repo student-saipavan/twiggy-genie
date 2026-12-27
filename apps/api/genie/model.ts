@@ -36,6 +36,7 @@ export function configuredInterpreter(
       headers: { Authorization: `Bearer ${GENIE_MODEL_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: GENIE_MODEL,
+        temperature: 0,
         messages: [
           { role: 'system', content: [
             'Infer search parameters for a food-ordering assistant after the first interpretation was unclear or found no matches.',
@@ -60,7 +61,7 @@ export function configuredInterpreter(
     let plan: ChatPlan;
     if (action === 'add' || action === 'suggest') {
       plan = { kind: 'find', add: action === 'add',
-        food: { ...preferences, ...explicit, quantity: quantity || explicit.quantity, query, restaurant, cuisine } };
+        food: { ...preferences, ...explicit, quantity: quantity || explicit.quantity, query, restaurant, cuisine: query ? undefined : cuisine } };
     } else if (action === 'quantity' && quantity !== undefined) plan = { kind: 'quantity', quantity, target };
     else if (action === 'swap') plan = { kind: 'swap', target, replacement: query, lessSpicy: less_spicy ?? false };
     else if (action === 'remove') plan = { kind: 'remove', target };

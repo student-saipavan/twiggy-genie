@@ -849,7 +849,9 @@ test('the configured interpreter recovers unfamiliar wording after a local miss 
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
       choices: [{ message: { tool_calls: [{ function: {
         name: 'interpret_food_request',
-        arguments: JSON.stringify({ action: 'add', query: 'Veg Dum Biryani', preferences: { max_total_paise: 100_000 } }),
+        arguments: JSON.stringify({
+          action: 'add', query: 'Veg Dum Biryani', cuisine: 'Desserts', preferences: { max_total_paise: 100_000 },
+        }),
       } }] } }],
       usage: { prompt_tokens: 120, completion_tokens: 18 },
     }));

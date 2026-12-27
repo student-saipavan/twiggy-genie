@@ -26,6 +26,7 @@ export function normalizeHinglish(text: string) {
   if (/^(?:mera )?cart dikhao[.!]?$/i.test(message)) return 'show my cart';
   if (/^(?:mera )?(?:cart|order) preview (?:dikhao|karo)[.!]?$/i.test(message)) return 'review my order';
   if (/^abhi kya (?:khaun|khaoon|khau)[?!]?$/i.test(message)) return 'suggest a meal for now';
+  if (/^(?:(?:ek|kuch) )?aur dikhao[.!?]?$/i.test(message)) return 'show another';
 
   message = message
     .replace(/\b(?:moongphali|moongfali|mungfali)\b/gi, 'peanuts')

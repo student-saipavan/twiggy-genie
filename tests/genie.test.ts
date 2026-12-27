@@ -663,7 +663,7 @@ test('suggestions can be selected across turns, while an incompatible request le
 test('same-named menu options retain their own prep time and rating in chat and history', async (t) => {
   const { user, db } = await fixture(t);
   const shopper = await user({ diet: 'nonveg', allergens: ['tree_nut'] });
-  const events = await shopper.send('Show me Chettinad Chicken from Dosa Darbar 58 under ₹500');
+  const events = await shopper.send('Show me top 3 Chettinad Chicken from Dosa Darbar 58 under ₹500');
   const choices = events.find((event) => event.type === 'suggestions');
   assert(choices);
   const expected = [
@@ -682,25 +682,34 @@ test('same-named menu options retain their own prep time and rating in chat and 
   assert.deepEqual((await shopper.history()).turns[0].suggestions, choices.suggestions);
 });
 
-test('a broad “I want” request offers dishes before changing the cart', async (t) => {
+test('a broad request shows one dish and “one more” preserves the original search', async (t) => {
   const { user } = await fixture(t);
   const shopper = await user({ allergens: ['egg', 'peanuts'] });
   const emptyCart = await shopper.cart();
   const events = await shopper.send('I want spicy food under ₹500');
   const options = events.find((event) => event.type === 'suggestions');
-  assert(options && options.suggestions.length >= 2, JSON.stringify(events));
-  assert(options.suggestions.every((dish) => dish.price_paise < 50_000 && dish.spice_level >= 3
-    && dish.veg_type === 'veg' && !dish.allergens.some((allergen) => ['egg', 'peanut'].includes(allergen))));
+  assert(options && options.suggestions.length === 1, JSON.stringify(events));
+  const [first] = options.suggestions;
   assert(!events.some((event) => event.type === 'tool' && ['add_to_cart', 'preview_order'].includes(event.name)));
   assert.deepEqual(await shopper.cart(), emptyCart);
 
   assert(!placed(await shopper.send('yes')));
   assert.deepEqual(await shopper.cart(), emptyCart);
-  const selected = await shopper.send('Add option 2');
+  const another = await shopper.send('one more');
+  const next = another.find((event) => event.type === 'suggestions')?.suggestions;
+  assert(next && next.length === 1, text(another));
+  assert.equal(next[0].position, 2);
+  assert.notEqual(next[0].dish_id, first.dish_id);
+  assert(first.rating! >= next[0].rating!);
+  assert([first, next[0]].every((dish) => dish.price_paise < 50_000 && dish.spice_level >= 3
+    && dish.veg_type === 'veg' && !dish.allergens.some((allergen) => ['egg', 'peanut'].includes(allergen))));
+  assert.deepEqual(await shopper.cart(), emptyCart);
+  assert.deepEqual((await shopper.history()).turns.at(-1)?.suggestions, next);
+  const selected = await shopper.send('Add it');
   assert(used(selected, 'add_to_cart'));
   assert(!placed(selected));
   const quote = preview(selected);
-  assert.equal(quote.items[0].dish_id, options.suggestions[1].dish_id);
+  assert.equal(quote.items[0].dish_id, next[0].dish_id);
   assert.equal((await shopper.cart()).constraints.max_total_paise, 49_999);
   assert(placed(await shopper.send('yes', quote.approval_id)));
 });
@@ -718,16 +727,30 @@ test('Genie recommends one eligible dish while browsing and previews a delegated
 
   const browsed = await shopper.send('I want a best biryani under Rs 300');
   const offer = browsed.find((event) => event.type === 'suggestions');
-  assert(offer && offer.suggestions.length === 3, text(browsed));
-  const [recommended, ...others] = offer.suggestions;
+  assert(offer && offer.suggestions.length === 1, text(browsed));
+  const [recommended] = offer.suggestions;
   assert.equal(recommended.recommendation, 'rating');
   assert.equal(recommended.rating, Math.max(...eligible.map(({ rating }) => rating)));
-  assert(others.every(({ recommendation }) => recommendation === undefined));
   assert(offer.suggestions.every(({ name, veg_type, price_paise, allergens }) => /biryani/i.test(name)
     && veg_type === 'veg' && price_paise < 30_000 && !allergens.includes('peanut')));
   assert.deepEqual((await shopper.history()).turns.at(-1)?.suggestions, offer.suggestions);
   assert.deepEqual((await shopper.cart()).items, []);
   assert(!used(browsed, 'add_to_cart'));
+
+  for (const count of [3, 4]) {
+    const ranked = await shopper.send(`I want top ${count} biryani under ₹300`);
+    const dishes = ranked.find((event) => event.type === 'suggestions')?.suggestions;
+    assert(dishes && dishes.length === count, text(ranked));
+    assert.equal(dishes[0].dish_id, recommended.dish_id);
+    assert(dishes.slice(1).every(({ recommendation }) => recommendation === undefined));
+    assert.deepEqual(dishes.map(({ position }) => position), Array.from({ length: count }, (_, index) => index + 1));
+    assert.deepEqual((await shopper.cart()).items, []);
+    if (count === 4) {
+      const choice = preview(await shopper.send('Add option 4'));
+      assert.equal(choice.items[0].dish_id, dishes[3].dish_id);
+      await shopper.send('Clear my cart');
+    }
+  }
 
   const byDelivery = await shopper.send('Show me the fastest delivery for veg biryani under ₹300');
   const fastest = byDelivery.find((event) => event.type === 'suggestions')?.suggestions;
@@ -799,7 +822,7 @@ test('Genie separates Rs budgets, spice preferences and meal descriptions from d
 test('natural delivery, spice and allergy wording keeps every selected dish within the request', async (t) => {
   const { user } = await fixture(t);
   const shopper = await user({ city: 'Bengaluru' });
-  const response = await shopper.send('No peanuts please, show dosa not too spicy delivered within 30 mins under ₹400');
+  const response = await shopper.send('No peanuts please, show top 2 dosa not too spicy delivered within 30 mins under ₹400');
   const offer = response.find((event) => event.type === 'suggestions');
   assert(offer && offer.suggestions.length >= 2, text(response));
   assert(offer.suggestions.every(({ name, eta_minutes, spice_level, price_paise, allergens }) =>

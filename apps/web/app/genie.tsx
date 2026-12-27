@@ -52,7 +52,7 @@ function DishOption({ dish, index, busy, add }: { dish: GenieSuggestion; index: 
     <div className="dish-action">
       <strong>{price}</strong>
       {add && <button type="button" className="secondary dish-add" disabled={busy}
-        aria-label={`Add ${dish.name}, ${price}, option ${index + 1}`} onClick={(event) => add(event.detail === 0)}>Add</button>}
+        aria-label={`Add ${dish.name}, ${price}, option ${dish.position ?? index + 1}`} onClick={(event) => add(event.detail === 0)}>Add</button>}
     </div>
   </li>;
 }
@@ -400,8 +400,8 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
           spokenDetails = event.preview ? `In your order: ${event.preview.items.map(({ name, quantity }) => `${quantity} of ${name}`).join(', ')}.` : '';
         }
         if (event.type === 'suggestions') {
-          spokenDetails = event.suggestions.map(({ name, restaurant, price_paise }, index) =>
-            `Option ${index + 1}: ${name} from ${restaurant}, ${formatPaise(price_paise)}.`).join(' ');
+          spokenDetails = event.suggestions.map(({ name, restaurant, price_paise, position }, index) =>
+            `Option ${position ?? index + 1}: ${name} from ${restaurant}, ${formatPaise(price_paise)}.`).join(' ');
         }
         if (event.type === 'order') followOrder(event.order);
       });
@@ -503,7 +503,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
                 <DishOption key={dish.dish_id} dish={dish} index={index} busy={busy}
                   add={turn.id === turns.at(-1)?.id ? (keyboard) => {
                     focusAfterChoice.current = keyboard;
-                    void send(`Add option ${index + 1}`);
+                    void send(`Add option ${dish.position ?? index + 1}`);
                   } : undefined} />
               ))}</ul>}
               {turn.order && <OrderCard {...(orderUpdates[turn.order.id] ?? { order: turn.order })} />}

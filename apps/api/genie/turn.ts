@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { compareDishes, recommendationLabels, type DishPriority } from '../../../src/dish-ranking.js';
-import { formatPaise, type GenieCart, type GenieEvent, type GenieSuggestion } from '../../../src/genie-events.js';
+import { formatPaise, type GenieCart, type GenieEvent, type GenieSuggestion, type WeatherSource } from '../../../src/genie-events.js';
 import type { ProfileView } from '../../../src/profile-options.js';
 import { ApiError } from '../http.js';
 import type { OrderClock } from '../commerce/orders.js';
@@ -8,7 +8,7 @@ import type { ownedGroupSuggestion } from '../groups/routes.js';
 import { previewOutput } from '../mcp/schemas.js';
 import type { GenieConversation } from './conversation.js';
 import { isHinglishApproval, isHinglishDecline, normalizeHinglish } from './hinglish.js';
-import { cartRestrictions, extractFood, isApproval, isDecline, localPlan, type CartRestrictions, type ChatPlan, type FoodRequest } from './intent.js';
+import { cartRestrictions, extractFood, isApproval, isDecline, localPlan, maxRecommendations, type CartRestrictions, type ChatPlan, type FoodRequest } from './intent.js';
 import { mealPicks, weatherPicks } from './meal-time.js';
 import type { genieMcp, ToolResult } from './mcp-client.js';
 import type { GenieInterpreter, ModelUsage } from './model.js';
@@ -18,6 +18,7 @@ import type { WeatherForCity } from './weather.js';
 type CallTool = ReturnType<typeof genieMcp>['call'];
 type Emit = (event: GenieEvent) => void;
 type CartItem = GenieCart['items'][number];
+type MenuSuggestion = GenieSuggestion & { restaurantId: string };
 const noModelUsage: ModelUsage = { input_tokens: 0, output_tokens: 0 };
 
 function currentRestrictions(cart: GenieCart, food: FoodRequest): CartRestrictions {
@@ -51,8 +52,8 @@ function suggestions(menu: ToolResult<'get_menu'>, excludeId?: string) {
   return menu.dishes
     .filter((dish) => dish.id !== excludeId)
     .sort((a, b) => b.rating - a.rating || (a.eta_minutes ?? Infinity) - (b.eta_minutes ?? Infinity) || a.price - b.price)
-    .map((dish): GenieSuggestion => ({
-      dish_id: dish.id, name: dish.name, restaurant: menu.restaurant.name, price_paise: dish.price_paise,
+    .map((dish): MenuSuggestion => ({
+      dish_id: dish.id, name: dish.name, restaurant: menu.restaurant.name, restaurantId: menu.restaurant.id, price_paise: dish.price_paise,
       eta_minutes: dish.eta_minutes, prep_minutes: dish.prep_minutes, rating: dish.rating,
       spice_level: dish.spice_level, veg_type: dish.veg_type, allergens: dish.allergens,
     }));
@@ -181,7 +182,7 @@ export async function runGenieTurn(input: {
       return reply(`Your order from ${order.restaurant.name} is ${order.status.toLowerCase().replaceAll('_', ' ')}.`);
     }
 
-    reply(plan.kind === 'usual' ? 'I’ll check your past orders and the current menu.\n\n'
+    if (plan.kind !== 'more') reply(plan.kind === 'usual' ? 'I’ll check your past orders and the current menu.\n\n'
       : plan.kind === 'find' || plan.kind === 'meal' ? 'I’ll check the menu against your preferences.\n\n' : 'I’ll check your cart.\n\n');
     const cart = await readCart();
     const change = async (args: Record<string, unknown>) => {
@@ -195,6 +196,29 @@ export async function runGenieTurn(input: {
       delete state.pendingSearchBudgetPaise;
       await previewCart(next);
     };
+    function showSuggestions(dishes: MenuSuggestion[], firstPosition: number, weatherSource?: WeatherSource) {
+      const shown = dishes.map(({ restaurantId: _restaurantId, ...dish }, index) => ({ ...dish, position: firstPosition + index }));
+      emit({ type: 'suggestions', suggestions: shown, ...(weatherSource ? { weatherSource } : {}) });
+    }
+    const requested = plan.kind === 'find' || plan.kind === 'meal' ? plan.limit ?? 1 : 1;
+    const visible = Math.min(maxRecommendations, requested);
+    const shortlistSize = Math.min(maxRecommendations, visible + 2);
+    function showFirst(dishes: MenuSuggestion[], food: FoodRequest, weatherSource?: WeatherSource) {
+      const shown = dishes.slice(0, visible);
+      state.options = {
+        ids: shown.map(({ dish_id }) => dish_id), food, city: options.city,
+        remaining: dishes.slice(visible).map(({ dish_id, restaurantId }) => ({ id: dish_id, restaurantId })),
+        ...(shown.length === 1 ? { focusId: shown[0].dish_id } : {}),
+      };
+      showSuggestions(shown, 1, weatherSource);
+      const count = shown.length;
+      if (count < requested) {
+        reply(`I found ${count} ${count === 1 ? 'match' : 'matches'} within your preferences and limits. `);
+      }
+    }
+    function choicePrompt() {
+      return state.options?.remaining?.length ? 'Choose a dish or ask to see another.' : 'Choose a dish to add it to your cart.';
+    }
 
     switch (plan.kind) {
       case 'group': {
@@ -221,10 +245,10 @@ export async function runGenieTurn(input: {
         ]);
         const meal = mealPicks(options.clock());
         const weatherPreference = weather && weatherPicks(weather);
-        const both: GenieSuggestion[] = [];
-        const byWeather: GenieSuggestion[] = [];
-        const byTime: GenieSuggestion[] = [];
-        const other: GenieSuggestion[] = [];
+        const both: MenuSuggestion[] = [];
+        const byWeather: MenuSuggestion[] = [];
+        const byTime: MenuSuggestion[] = [];
+        const other: MenuSuggestion[] = [];
         for (const restaurant of restaurants) {
           const menu = await call('get_menu', { ...menuFilters, restaurant_id: restaurant.id });
           for (const dish of suggestions(menu)) {
@@ -235,16 +259,15 @@ export async function runGenieTurn(input: {
               (fitsTime ? byTime : other).push(dish);
             }
           }
-          if (weatherPreference ? both.length >= 3 : byTime.length >= 3) break;
+          if (weatherPreference ? both.length >= shortlistSize : byTime.length >= shortlistSize) break;
         }
         const weatherMatches = both.length + byWeather.length;
-        const found = weatherMatches ? [...both, ...byWeather, ...byTime, ...other].slice(0, 3)
-          : (byTime.length ? byTime : other).slice(0, 3);
+        const found = weatherMatches ? [...both, ...byWeather, ...byTime, ...other].slice(0, shortlistSize)
+          : (byTime.length ? byTime : other).slice(0, shortlistSize);
         if (!found.length) {
           return reply('I couldn’t find anything available that fits your preferences and budget. Would you like to change your budget or try a specific dish?');
         }
-        state.options = { ids: found.map(({ dish_id }) => dish_id), food };
-        emit({ type: 'suggestions', suggestions: found, ...(weather ? { weatherSource: weather.source } : {}) });
+        showFirst(found, food, weather?.source);
         if (weather) {
           const temperature = Math.round(weather.temperatureC);
           reply(weather.source === 'met-norway'
@@ -252,11 +275,11 @@ export async function runGenieTurn(input: {
             : `It’s about ${temperature}°C in ${options.city}. `);
         }
         if (weatherMatches && weatherPreference) {
-          return reply(`I’ve put dishes that suit the ${weatherPreference.condition} first. The options fit your preferences and budget. Choose one to add it.`);
+          return reply(`I ranked dishes for ${weatherPreference.condition} first. ${choicePrompt()}`);
         }
         return reply(byTime.length
-          ? `Here are some options for ${meal.name} that fit your preferences and budget. Choose one to add it.`
-          : 'Here are some available dishes that fit your preferences and budget. Choose one to add it.');
+          ? `Meal ideas for ${meal.name} within your preferences and budget. ${choicePrompt()}`
+          : 'I found dishes that fit your preferences and budget. ' + choicePrompt());
       }
       case 'usual': {
         delete state.options;
@@ -300,9 +323,32 @@ export async function runGenieTurn(input: {
         return reply('Your cart is empty. What should we look for next?');
       case 'choose': {
         const offer = state.options;
-        const item = offer?.ids[plan.position - 1];
+        if (offer?.city && offer.city !== options.city) return reply('Your delivery city changed. What would you like to search for here?');
+        const item = plan.position === undefined ? offer?.focusId : offer?.ids[plan.position - 1];
         if (!offer || !item) return reply('Which dish would you like? Ask for options to see the current menu.');
         return addDish(item, offer.food);
+      }
+      case 'more': {
+        const offer = state.options;
+        if (!offer?.remaining || offer.city !== options.city) {
+          return reply(cart.items.length
+            ? 'Would you like another serving of a dish in your cart or a different dish?'
+            : 'What dish or kind of food would you like me to look for?');
+        }
+        const menuFilters = filters(offer.food, currentRestrictions(cart, offer.food), cart.total_paise);
+        for (const [index, next] of offer.remaining.entries()) {
+          if (cart.restaurant && cart.restaurant.id !== next.restaurantId) continue;
+          const menu = await call('get_menu', { ...menuFilters, restaurant_id: next.restaurantId });
+          const dish = suggestions(menu).find(({ dish_id }) => dish_id === next.id);
+          if (!dish) continue;
+          offer.remaining = offer.remaining.slice(index + 1);
+          offer.ids.push(dish.dish_id);
+          offer.focusId = dish.dish_id;
+          showSuggestions([dish], offer.ids.length);
+          return reply('Here’s the next match for your request. ' + choicePrompt());
+        }
+        offer.remaining = [];
+        return reply('That’s the last recommendation I have for this search. Would you like to try a different dish or change your budget?');
       }
       case 'quantity':
       case 'remove':
@@ -361,7 +407,7 @@ export async function runGenieTurn(input: {
           const spiceLevels = request.prefer_hottest
             ? Array.from({ length: maxSpice - minSpice + 1 }, (_, index) => maxSpice - index)
             : [request.min_spice_level];
-          const matches: GenieSuggestion[] = [];
+          const matches: MenuSuggestion[] = [];
           for (const spiceLevel of spiceLevels) {
             const menuFilters = filters({ ...request, query, min_spice_level: spiceLevel }, constraints, cart.total_paise);
             const restaurants = cart.restaurant ? [cart.restaurant] : (await call('search_restaurants', {
@@ -379,7 +425,7 @@ export async function runGenieTurn(input: {
           }
           return priority ? matches.sort((a, b) => compareDishes(a, b, priority)).slice(0, limit) : matches;
         }
-        let found = await findDishes(food, add ? 1 : 3);
+        let found = await findDishes(food, add ? 1 : shortlistSize);
         if (add && found.length) {
           const best = found[0];
           if (food.rank_by || food.prefer_hottest || !food.query) {
@@ -391,7 +437,7 @@ export async function runGenieTurn(input: {
           const interpreted = await interpretSearch();
           if (interpreted && (interpreted.cuisine || (interpreted.query && interpreted.query.toLowerCase() !== food.query.toLowerCase()))) {
             food = { ...interpreted, ...food, query: interpreted.query, cuisine: interpreted.cuisine };
-            found = await findDishes(food, 3);
+            found = await findDishes(food, shortlistSize);
           }
         }
         if (!found.length) {
@@ -409,12 +455,10 @@ export async function runGenieTurn(input: {
             ? 'Would you like to try a different dish?'
             : 'Would you like to try a different dish or change your budget?'}`);
         }
-        state.options = { ids: found.map(({ dish_id }) => dish_id), food };
         const [first, ...others] = found;
-        emit({ type: 'suggestions', suggestions: [{ ...first, recommendation: priorityFor(food) }, ...others] });
-        return reply(hinglish ? 'Yeh options aapki preferences se match karte hain. Cart mein add karne ke liye ek choose karein.'
-          : food.prefer_hottest ? 'Here are the spiciest matches I found. Choose one to add it to your cart.'
-          : 'Here are the matches I found. Choose one to add it to your cart.');
+        showFirst([{ ...first, recommendation: priorityFor(food) }, ...others], food);
+        return reply(hinglish ? 'Yeh dish aapki preferences se match karti hai. Add karne ke liye ise choose karein.'
+          : (visible === 1 ? 'Here’s the best match I found. ' : 'Here are the top matches I found. ') + choicePrompt());
       }
     }
   }

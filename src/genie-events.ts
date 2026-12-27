@@ -30,6 +30,7 @@ export type GenieSuggestion = {
   veg_type: 'veg' | 'egg' | 'nonveg';
   allergens: string[];
   recommendation?: DishPriority;
+  position?: number;
 };
 export type GenieTool = McpToolName;
 export type WeatherSource = 'open-meteo' | 'met-norway';

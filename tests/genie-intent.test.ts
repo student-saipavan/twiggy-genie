@@ -39,6 +39,7 @@ const searches: Array<[message: string, expected: Partial<FoodRequest>]> = [
   ['i want desert under 1000', { cuisine: 'Desserts', max_total_paise: 99_999 }],
   ['Show simple deserts under ₹100', { cuisine: 'Desserts', max_total_paise: 9_999 }],
   ['Show Desert Rose Cake', { query: 'Desert Rose Cake' }],
+  ['I want Mysore Masala Dosa under 400', { query: 'Mysore Masala Dosa', max_total_paise: 39_999 }],
   ['Show me the fastest delivery for veg biryani under ₹400', { query: 'biryani', diet: 'veg', rank_by: 'delivery', max_total_paise: 39_999 }],
   ['What is the highest-rated biryani under ₹300?', { cuisine: 'Biryani', rank_by: 'rating', max_total_paise: 29_999 }],
 ];
@@ -64,6 +65,13 @@ test('portion counts and polite follow-ups resolve to the intended cart action',
     assert.deepEqual(localPlan(message), { kind: 'quantity', target: undefined, quantity: 2 }, message);
   }
   assert.deepEqual(localPlan('Add the second one'), { kind: 'choose', position: 2 });
+  assert.deepEqual(localPlan('Add option 4'), { kind: 'choose', position: 4 });
+  for (const message of ['show another', 'some more', 'one more']) {
+    assert.deepEqual(localPlan(message), { kind: 'more' }, message);
+  }
+  assert.deepEqual(localPlan('I want top 4 biryani under 300'), {
+    kind: 'find', add: false, limit: 4, food: { quantity: 1, cuisine: 'Biryani', max_total_paise: 29_999 },
+  });
   assert.deepEqual(localPlan('Swap the dosa for a milder one'), {
     kind: 'swap', target: 'dosa', replacement: undefined, lessSpicy: true,
   });

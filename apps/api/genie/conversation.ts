@@ -6,7 +6,11 @@ import type { AccountSession } from '../accounts/sessions.js';
 import { orderView } from '../commerce/order-simulator.js';
 import { readOrderPreview, type OrderClock } from '../commerce/orders.js';
 import { ApiError } from '../http.js';
-import { foodRequest } from './intent.js';
+import { foodRequest, maxRecommendations } from './intent.js';
+import { restaurantId } from '../commerce/inputs.js';
+import { cities } from '../../../src/profile-options.js';
+
+const offerDishId = z.string().regex(/^D\d{4}$/);
 
 const conversationSchema = z.strictObject({
   pending: z.strictObject({
@@ -14,7 +18,12 @@ const conversationSchema = z.strictObject({
     confirmationId: z.uuidv4(),
     expiresAt: z.iso.datetime(),
   }).optional(),
-  options: z.strictObject({ ids: z.array(z.string().regex(/^D\d{4}$/)).max(3), food: foodRequest }).optional(),
+  options: z.strictObject({
+    ids: z.array(offerDishId).max(maxRecommendations), food: foodRequest,
+    remaining: z.array(z.strictObject({ id: offerDishId, restaurantId })).max(2).optional(),
+    city: z.enum(cities).optional(),
+    focusId: offerDishId.optional(),
+  }).optional(),
   pendingSearchBudgetPaise: foodRequest.shape.max_total_paise,
   lastOrderId: z.uuidv4().optional(),
 });

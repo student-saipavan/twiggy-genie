@@ -44,9 +44,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the request flow, account boundaries,
 
 ## Deploy
 
-The [Render Blueprint](render.yaml) defines one Node.js web service in Singapore and a PostgreSQL database in the same region. The Blueprint builds the web app and caches the official catalogue archive. On startup it applies migrations, seeds PostgreSQL, and starts the web and API on the same origin.
+The [Render Blueprint](render.yaml) defines one Node.js web service in Singapore. The live service uses PostgreSQL on Neon Free in the same region. The build caches the official catalogue archive. On startup the app applies migrations, seeds PostgreSQL, and serves the web app and API on the same origin.
 
-[Open the Render setup for Twiggy Genie](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fstudent-saipavan%2Ftwiggy-genie) and use the `main` branch.
+For a new deployment, create a PostgreSQL database first. [Open the Render setup for Twiggy Genie](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fstudent-saipavan%2Ftwiggy-genie) and use `main`. Set `DATABASE_URL` to the pooled connection and `DIRECT_DATABASE_URL` to the direct connection for Prisma migrations. Enter both in Render's private environment settings.
 
 | Route on the deployed HTTPS origin | Purpose |
 | --- | --- |
@@ -58,7 +58,7 @@ The [Render Blueprint](render.yaml) defines one Node.js web service in Singapore
 
 Use the site URL and its `/mcp` URL for the submission. Run the [Inspector check](docs/mcp.md#verify-with-mcp-inspector) using the deployed origin and a token issued by that deployment. If you add a custom host, set `TWIGGY_WEB_ORIGIN` to that HTTPS origin. The default Render hostname is detected automatically.
 
-The Blueprint uses Render's free demo plans. The web service can sleep when idle and the free database expires after 30 days. [Render free plan limits](https://render.com/docs/free)
+The free web service can take about a minute to wake after inactivity. Neon Free also suspends idle database compute and resumes it when a query arrives. [Render free plan limits](https://render.com/docs/free) · [Neon free plan limits](https://neon.com/docs/introduction/plans)
 
 ## Order with Genie
 

@@ -19,12 +19,6 @@ services:
       - key: TWIGGY_DATASET_ZIP
         value: .data/render/twiggy-genie.zip
       - key: DATABASE_URL
-        fromDatabase:
-          name: twiggy-genie-db
-          property: connectionString
-databases:
-  - name: twiggy-genie-db
-    region: singapore
-    plan: free
-    postgresMajorVersion: "17"
-    ipAllowList: []
+        sync: false
+      - key: DIRECT_DATABASE_URL
+        sync: false

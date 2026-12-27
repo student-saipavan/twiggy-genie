@@ -1,6 +1,6 @@
 # Twiggy Genie architecture
 
-Twiggy runs Next.js, the Express commerce API, and the MCP server on one Render web service. PostgreSQL holds the catalogue, account data, carts, simulated orders, and Genie conversations. Genie and external MCP clients share the same commerce operations.
+Twiggy runs Next.js, the Express commerce API, and the MCP server on one Render web service. Neon PostgreSQL holds the catalogue, account data, carts, simulated orders, and Genie conversations. Genie and external MCP clients share the same commerce operations.
 
 ```mermaid
 flowchart LR
@@ -80,6 +80,6 @@ The dashboard updates the availability field used by search, cart validation, an
 
 ## Deployment and verification
 
-In development, Next.js proxies `/api` to the Express process. The deployment entry in [apps/server.ts](apps/server.ts) handles `/api`, `/mcp`, and `/health` with Express, then serves the remaining routes through Next.js. This gives the web UI and MCP a single HTTPS origin while keeping the data in managed PostgreSQL. The [Render Blueprint](render.yaml) provisions both resources, prepares the dataset archive during build, and applies migrations and seeding before taking traffic.
+In development, Next.js proxies `/api` to the Express process. The deployment entry in [apps/server.ts](apps/server.ts) handles `/api`, `/mcp`, and `/health` with Express, then serves the remaining routes through Next.js. The [Render Blueprint](render.yaml) provisions the web service and prepares the dataset archive during build. Prisma applies migrations over the direct Neon connection, and seeding and application queries use the pooled connection. Both connection strings are private Render environment settings. The web UI and MCP retain one public HTTPS origin.
 
 The evaluation runner sends official sample intents through the streaming chat API and uses MCP to verify resulting carts and orders. The run covers the boundaries between Genie, MCP, and commerce. See the [evaluation results](README.md#genie-evaluation) for the measured run and regression cases, and the [MCP guide](docs/mcp.md#verify-with-mcp-inspector) for the external client check.

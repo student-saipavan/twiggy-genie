@@ -1,10 +1,14 @@
 import { z } from 'zod';
 import { dishPriorities } from '../../../src/dish-ranking.js';
+import { maxDishQuantity } from '../../../src/genie-events.js';
 import { allergenList, dietInput } from '../accounts/validation.js';
 
 const numberWords = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const countValues = '\\d{1,2}|' + numberWords.join('|');
 const countPattern = '(' + countValues + ')';
+const quantityWord = '(?:qty|quantity|qualty)';
+const portionSuffix = new RegExp('\\s+(?:' + quantityWord + '\\s+' + countPattern + '|'
+  + countPattern + '\\s+(?:' + quantityWord + '|portions?|servings?))\\s*[,;]?\\s*$', 'i');
 export const maxRecommendations = 50;
 const recommendationCount = '(\\d{1,3}|' + numberWords.join('|') + ')';
 const listVerb = '(?:show(?: me)?|find(?: me)?|list|suggest|recommend|browse|can (?:i|we) see)';
@@ -22,7 +26,7 @@ export const foodRequest = z.strictObject({
   query: z.string().trim().min(1).max(100).optional(),
   restaurant: z.string().trim().min(1).max(100).optional(),
   cuisine: z.string().trim().min(1).max(60).optional(),
-  quantity: z.int().min(1).max(50).default(1),
+  quantity: z.int().min(1).max(maxDishQuantity).default(1),
   max_total_paise: z.int().min(0).max(100_000_000).optional(),
   max_eta_minutes: z.int().min(1).max(1_440).optional(),
   min_spice_level: z.int().min(0).max(5).optional(),
@@ -43,7 +47,7 @@ export type ChatPlan =
   | { kind: 'quantity'; quantity: number; target?: string }
   | { kind: 'swap'; target?: string; replacement?: string; lessSpicy: boolean }
   | { kind: 'remove'; target?: string }
-  | { kind: 'choose'; position?: number }
+  | { kind: 'choose'; position?: number; quantity?: number }
   | { kind: 'more'; limit?: number; query?: string }
   | { kind: 'track' | 'cancel'; orderId?: string }
   | { kind: 'cart' | 'clear' | 'preview' | 'clarify' | 'clarify_new' };
@@ -182,8 +186,11 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
   if (/^new$/i.test(normalized)) return { kind: 'clarify_new' };
   if (/^(?:add|take) (?:it|this(?: one)?|that(?: one)?)$/i.test(normalized)) return { kind: 'choose' };
   const option = normalized.match(new RegExp('^(?:add |take |i want |get me |choose )?(?:the )?(?:(?:option|number)\\s+)?#?(first|second|third|fourth|fifth|'
-    + countValues + ')(?: one| option)?$', 'i'));
-  if (option) return { kind: 'choose', position: ['first', 'second', 'third', 'fourth', 'fifth'].indexOf(option[1].toLowerCase()) + 1 || count(option[1]) };
+    + countValues + ')(?: one| option)?(?:\\s+' + quantityWord + '\\s+' + countPattern + ')?$', 'i'));
+  if (option) return {
+    kind: 'choose', position: ['first', 'second', 'third', 'fourth', 'fifth'].indexOf(option[1].toLowerCase()) + 1 || count(option[1]),
+    ...(option[2] ? { quantity: count(option[2]) } : {}),
+  };
 
   const editText = normalized.replace(pricePhrase, ' ').replace(etaPattern, ' ').trim();
   const quantityEdit = editText.match(new RegExp('^(?:make|set|change)\\s+(?:the\\s+)?(.+?)\\s+(?:quantity\\s+)?(?:to\\s+)?' + countPattern + '(?:\\s+(?:portions?|servings?))?$', 'i'));
@@ -221,8 +228,10 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
   if (delegated) food.rank_by ??= 'rating';
   const countPrefix = description.match(new RegExp('^(?:(?:please )?(?:order|add|get me|i want|i.d like|give me|show me|find)\\s+)?'
     + countPattern + '\\s*(?:(?:x|×)\\s+|\\s+(?:portions?|servings?)\\s+of\\s+|\\s+)(?=[\\p{L}])', 'iu'));
+  const explicitPortions = description.match(portionSuffix);
+  if (explicitPortions) description = description.slice(0, explicitPortions.index);
   const countSuffix = description.match(new RegExp('\\bfor\\s+' + countPattern + '(?=\\s*(?:[,;.!?]|$))', 'i'));
-  food.quantity = count(countPrefix?.[1] ?? countSuffix?.[1]);
+  food.quantity = count(countPrefix?.[1] ?? explicitPortions?.[1] ?? explicitPortions?.[2] ?? countSuffix?.[1]);
   if (countSuffix) description = description.replace(countSuffix[0], ' ');
   if (countPrefix) description = description.replace(countPrefix[0], ' ');
   const from = description.match(/\bfrom\s+([^,.!?;]+)/i);

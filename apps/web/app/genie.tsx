@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import {
-  applyGenieEvent, formatPaise, isFinalOrderStatus, orderStatusLabels, type GenieCart, type GenieChatTurn, type GenieEvent, type GenieHistory,
+  applyGenieEvent, formatPaise, isFinalOrderStatus, maxDishQuantity, orderStatusLabels, type GenieCart, type GenieChatTurn, type GenieEvent, type GenieHistory,
   type GenieOrder, type GeniePreview, type GenieSuggestion, type GenieTool,
 } from '../../../src/genie-events';
 import { allergenLabels, dietLabels, type ProfileView } from '../../../src/profile-options';
@@ -26,14 +26,27 @@ const prompts = [
 ];
 const dishDiet = { veg: 'Vegetarian', egg: 'Contains egg', nonveg: 'Non-vegetarian' };
 const orderStages = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
+const messageTime = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
+const messageDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' });
+const dishQuantities = Array.from({ length: maxDishQuantity }, (_, index) => index + 1);
 
 function allergenName(value: string) {
   return allergenLabels[value as keyof typeof allergenLabels] ?? value.replaceAll('_', ' ');
 }
 
-function DishOption({ dish, index, busy, add }: { dish: GenieSuggestion; index: number; busy: boolean; add?: (keyboard: boolean) => void }) {
+function ChatTime({ value }: { value?: string }) {
+  if (!value) return null;
+  const date = new Date(value);
+  const label = `${messageTime.format(date)} IST`;
+  return <time className="genie-message-time" dateTime={value} title={`${messageDate.format(date)}, ${label}`}>{label}</time>;
+}
+
+function DishOption({ dish, index, busy, add }: { dish: GenieSuggestion; index: number; busy: boolean; add?: (quantity: number, keyboard: boolean) => void }) {
+  const [quantity, setQuantity] = useState(dish.quantity ?? 1);
   const hasMetrics = dish.prep_minutes !== undefined || dish.rating !== undefined || dish.eta_minutes !== null;
   const price = formatPaise(dish.price_paise);
+  const position = dish.position ?? index + 1;
+  const total = formatPaise(quantity * dish.price_paise);
   return <li className="dish-option">
     <div className="dish-option-heading">
       {dish.recommendation && <strong className="dish-recommendation">{recommendationLabels[dish.recommendation]}</strong>}
@@ -50,9 +63,18 @@ function DishOption({ dish, index, busy, add }: { dish: GenieSuggestion; index: 
       <span>{dish.allergens.length ? `Contains ${dish.allergens.map(allergenName).join(', ')}` : 'No allergens listed'}</span>
     </p>
     <div className="dish-action">
-      <strong>{price}</strong>
-      {add && <button type="button" className="secondary dish-add" disabled={busy}
-        aria-label={`Add ${dish.name}, ${price}, option ${dish.position ?? index + 1}`} onClick={(event) => add(event.detail === 0)}>Add</button>}
+      <strong>{price}{add && quantity > 1 && <small> each</small>}</strong>
+      {add && <>
+        <label className="dish-quantity">Quantity
+          <select aria-label={`Quantity for ${dish.name}, option ${position}`} value={quantity} disabled={busy}
+            onChange={(event) => setQuantity(Number(event.target.value))}>
+            {dishQuantities.map((count) => <option key={count} value={count}>{count}</option>)}
+          </select>
+        </label>
+        <button type="button" className="secondary dish-add" disabled={busy}
+          aria-label={`Add ${quantity > 1 ? `${quantity} portions of ` : ''}${dish.name}, ${total}, option ${position}`}
+          onClick={(event) => add(quantity, event.detail === 0)}>{quantity > 1 ? `Add ${total}` : 'Add'}</button>
+      </>}
     </div>
   </li>;
 }
@@ -366,7 +388,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
     voice.beforeSend();
     setDraft('');
     setBusy(true);
-    setTurns((items) => [...items, { id, user: text, assistant: '', tools: [] }]);
+    setTurns((items) => [...items, { id, user: text, assistant: '', tools: [], sentAt: new Date().toISOString() }]);
     const update = (event: GenieEvent) => setTurns((items) => {
       const turn = items.at(-1);
       if (!turn || turn.id !== id) return items;
@@ -409,7 +431,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
     } catch (error) {
       if (!controller.signal.aborted) {
         setPreview(null);
-        update({ type: 'error', message: error instanceof Error ? error.message : 'Could not reach Genie.' });
+        update({ type: 'error', message: error instanceof Error ? error.message : 'Could not reach Genie.', replyAt: new Date().toISOString() });
       }
     } finally {
       if (stream.current === controller) { stream.current = null; setBusy(false); }
@@ -483,8 +505,8 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
           )}
           {turns.map((turn) => (
             <article className="genie-turn" key={turn.id}>
-              <p className="genie-user"><span className="sr-only">You: </span>{turn.user}</p>
-              {turn.assistant && <p className="genie-answer"><span className="sr-only">Genie: </span>{turn.assistant}</p>}
+              <p className="genie-user"><span className="sr-only">You: </span>{turn.user}<ChatTime value={turn.sentAt} /></p>
+              {turn.assistant && <p className="genie-answer"><span className="sr-only">Genie: </span>{turn.assistant}<ChatTime value={turn.replyAt} /></p>}
               {turn.weatherSource === 'open-meteo' && <a className="genie-note" href="https://open-meteo.com/"
                 target="_blank" rel="noreferrer">Weather by Open-Meteo</a>}
               {turn.weatherSource === 'met-norway' && <a className="genie-note" href="https://api.met.no/doc/License"
@@ -497,13 +519,14 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
                   </li>)}</ul>
                 </details>
               )}
-              {turn.error && <p className="genie-note" role="alert">{turn.error}</p>}
+              {turn.error && <p className="genie-note" role="alert">{turn.error}{!turn.assistant && <ChatTime value={turn.replyAt} />}</p>}
               {turn.suggestions && <ul className="dish-options" aria-label="Suggested dishes"
                 ref={turn.id === turns.at(-1)?.id ? latestOptions : undefined}>{turn.suggestions.map((dish, index) => (
                 <DishOption key={dish.dish_id} dish={dish} index={index} busy={busy}
-                  add={turn.id === turns.at(-1)?.id ? (keyboard) => {
+                  add={turn.id === turns.at(-1)?.id ? (quantity, keyboard) => {
                     focusAfterChoice.current = keyboard;
-                    void send(`Add option ${dish.position ?? index + 1}`);
+                    const portion = quantity === (dish.quantity ?? 1) ? '' : ` quantity ${quantity}`;
+                    void send(`Add option ${dish.position ?? index + 1}${portion}`);
                   } : undefined} />
               ))}</ul>}
               {turn.order && <OrderCard {...(orderUpdates[turn.order.id] ?? { order: turn.order })} />}

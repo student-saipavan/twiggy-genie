@@ -475,6 +475,11 @@ test('chat history restores only the signed-in user’s turns, valid preview, an
   assert.equal(before.busy, false);
   assert.deepEqual(before.turns.map((turn) => turn.user), [request]);
   assert.equal(before.turns[0].assistant, text(events));
+  const firstReply = events.find((event) => event.type === 'delta');
+  assert.equal(firstReply?.sentAt, new Date(now).toISOString());
+  assert.equal(firstReply?.replyAt, new Date(now).toISOString());
+  assert.equal(before.turns[0].sentAt, firstReply?.sentAt);
+  assert.equal(before.turns[0].replyAt, firstReply?.replyAt);
   assert(before.turns[0].tools.some((tool) => tool.name === 'preview_order' && tool.status === 'done'));
   assert.deepEqual(before.preview, preview(events));
   assert(!('confirmation_id' in before.preview!));
@@ -658,6 +663,32 @@ test('suggestions can be selected across turns, while an incompatible request le
   const picked = preview(await shopper.send('Add option 1'));
   assert.equal(picked.items[0].dish_id, choices.suggestions[0].dish_id);
   assert(picked.total_paise < 30_000);
+});
+
+test('choosing multiple portions keeps the original budget and requires checkout approval', async (t) => {
+  const { user } = await fixture(t);
+  const shopper = await user({ budget: 800 });
+  const search = 'Show me Veg Dum Biryani from Royal Corner 4';
+  const offer = await shopper.send(`${search} under ₹300`);
+  assert(offer.some((event) => event.type === 'suggestions'));
+  const rejected = await shopper.send('Add option 1 quantity 2');
+  assert.match(text(rejected), /cart total.*limit/i);
+  assert.deepEqual((await shopper.cart()).items, []);
+
+  const choices = (await shopper.send(`${search} under ₹800`)).find((event) => event.type === 'suggestions');
+  assert(choices);
+  const [dish] = choices.suggestions;
+  const added = await shopper.send('Add option 1 quantity 2');
+  const quote = preview(added);
+  assert.equal(quote.items[0].dish_id, dish.dish_id);
+  assert.equal(quote.items[0].quantity, 2);
+  assert.equal(quote.total_paise, dish.price_paise * 2);
+  assert(!placed(added));
+  assert(placed(await shopper.send('yes', quote.approval_id)));
+
+  const requested = await shopper.send('I want 2 Veg Dum Biryani from Royal Corner 4 under ₹800');
+  assert.equal(requested.find((event) => event.type === 'suggestions')?.suggestions[0].quantity, 2);
+  assert.equal(preview(await shopper.send('Add option 1')).items[0].quantity, 2);
 });
 
 test('same-named menu options retain their own prep time and rating in chat and history', async (t) => {

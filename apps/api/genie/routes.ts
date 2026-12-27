@@ -94,8 +94,12 @@ export function genieRoutes(db: PrismaClient, options: {
     const onClose = () => disconnect.abort();
     response.once('close', onClose);
     const signal = AbortSignal.any([disconnect.signal, AbortSignal.timeout(55_000)]);
-    let turn: GenieTurn = { user: input.text, assistant: '', tools: [] };
+    const sentAt = options.clock().toISOString();
+    let turn: GenieTurn = { user: input.text, assistant: '', tools: [], sentAt };
     const emit = (event: GenieEvent) => {
+      if ((event.type === 'delta' || event.type === 'error') && !turn.replyAt) {
+        event = { ...event, sentAt, replyAt: options.clock().toISOString() };
+      }
       turn = applyGenieEvent(turn, event);
       if (!disconnect.signal.aborted && !response.writableEnded) response.write(`${JSON.stringify(event)}\n`);
     };
@@ -119,6 +123,7 @@ export function genieRoutes(db: PrismaClient, options: {
       try {
         if (disconnect.signal.aborted) {
           turn.error ??= 'The reply was interrupted. Review your cart before continuing.';
+          turn.replyAt ??= options.clock().toISOString();
           turn.tools = turn.tools.map((tool) => tool.status === 'running' ? { ...tool, status: 'error' } : tool);
         }
         await conversation.release(turn);

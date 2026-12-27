@@ -74,6 +74,8 @@ test('portion counts and polite follow-ups resolve to the intended cart action',
     ['Give me two servings of Mysore Masala Dosa under ₹900', 89_999],
     ['Order Mysore Masala Dosa for two under ₹600', 59_999],
     ['Order 2 x Mysore Masala Dosa under ₹600', 59_999],
+    ['Add Mysore Masala Dosa 2 qualty under ₹600', 59_999],
+    ['Add Mysore Masala Dosa quantity two under ₹600', 59_999],
   ];
   for (const [message, max_total_paise] of orders) {
     assert.deepEqual(localPlan(message), {
@@ -86,6 +88,8 @@ test('portion counts and polite follow-ups resolve to the intended cart action',
   assert.deepEqual(localPlan('Add the second one'), { kind: 'choose', position: 2 });
   assert.deepEqual(localPlan('Add option 4'), { kind: 'choose', position: 4 });
   assert.deepEqual(localPlan('Add option #4'), { kind: 'choose', position: 4 });
+  assert.deepEqual(localPlan('Add option 1 quantity 2'), { kind: 'choose', position: 1, quantity: 2 });
+  assert.deepEqual(localPlan('Add 2 dosas'), { kind: 'find', add: true, food: { query: 'dosa', quantity: 2 } });
   for (const message of ['show another', 'some more', 'one more', 'Can you show me another?', 'Could I see another option?',
     'What else do you have?', 'One more, no peanuts', 'Show another under ₹250']) {
     assert.deepEqual(localPlan(message), { kind: 'more' }, message);

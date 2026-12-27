@@ -153,6 +153,8 @@ form { display: grid; gap: 1rem; }
 .genie-user, .genie-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .genie-user { justify-self: end; width: fit-content; max-width: 90%; padding: .65rem .85rem; border-radius: .9rem .9rem .25rem .9rem; background: var(--accent-soft); }
 .genie-answer { max-width: min(100%, 64ch); line-height: 1.6; padding: .55rem .75rem; background: var(--background); border-radius: var(--radius-md) var(--radius-md) var(--radius-md) var(--radius-sm); }
+.genie-message-time { display: block; margin-top: .2rem; color: var(--quiet); font-size: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.genie-user .genie-message-time { text-align: end; }
 .genie-thinking { margin: .8rem 0 .25rem; color: var(--quiet); font-size: .88rem; }
 .tool-trace { max-width: 100%; color: var(--quiet); font-size: .82rem; }
 .tool-trace summary { cursor: pointer; width: fit-content; min-height: 44px; font-weight: 650; padding: .7rem .6rem; background: var(--background); border-radius: var(--radius-sm); }
@@ -196,6 +198,9 @@ form { display: grid; gap: 1rem; }
 .dish-restrictions { grid-area: diet; display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .55rem; }
 .dish-diet-label { font-weight: 650; color: var(--text); }
 .dish-action { grid-area: action; display: grid; justify-items: end; align-content: center; gap: .3rem; align-self: stretch; }
+.dish-action small, .dish-quantity { color: var(--quiet); font-size: .75rem; font-weight: 500; }
+.dish-quantity { display: grid; gap: .2rem; }
+.dish-quantity select { min-height: 44px; width: 100%; padding-inline: .4rem; color: var(--text); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius-md); }
 .dish-action strong, .cart-total strong, .preview-heading strong, .receipt-total, .cart-stepper, .receipt-lines li { font-variant-numeric: tabular-nums; }
 .dish-action strong { font-size: 1.25rem; line-height: 1.2; }
 .dish-add { background: var(--accent); color: var(--surface); min-width: 4.4rem; }

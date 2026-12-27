@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { compareDishes, recommendationLabels, type DishPriority } from '../../../src/dish-ranking.js';
-import { formatPaise, type GenieCart, type GenieEvent, type GenieSuggestion, type WeatherSource } from '../../../src/genie-events.js';
+import { formatPaise, maxDishQuantity, type GenieCart, type GenieEvent, type GenieSuggestion, type WeatherSource } from '../../../src/genie-events.js';
 import type { ProfileView } from '../../../src/profile-options.js';
 import { ApiError } from '../http.js';
 import type { OrderClock } from '../commerce/orders.js';
@@ -192,12 +192,15 @@ export async function runGenieTurn(input: {
       return next;
     };
     const addDish = async (id: string, food: FoodRequest) => {
+      if (food.quantity < 1 || food.quantity > maxDishQuantity) {
+        return reply(`How many portions would you like? I can add between 1 and ${maxDishQuantity}.`);
+      }
       const next = await change({ dish_id: id, quantity: food.quantity, constraints: cartRestrictions(food) });
       delete state.pendingSearchBudgetPaise;
       await previewCart(next);
     };
-    function showSuggestions(dishes: MenuSuggestion[], firstPosition: number, weatherSource?: WeatherSource) {
-      const shown = dishes.map(({ restaurantId: _restaurantId, ...dish }, index) => ({ ...dish, position: firstPosition + index }));
+    function showSuggestions(dishes: MenuSuggestion[], firstPosition: number, quantity: number, weatherSource?: WeatherSource) {
+      const shown = dishes.map(({ restaurantId: _restaurantId, ...dish }, index) => ({ ...dish, position: firstPosition + index, quantity }));
       emit({ type: 'suggestions', suggestions: shown, ...(weatherSource ? { weatherSource } : {}) });
     }
     const requested = plan.kind === 'find' || plan.kind === 'meal' ? plan.limit ?? 1 : 1;
@@ -210,7 +213,7 @@ export async function runGenieTurn(input: {
         remaining: dishes.slice(visible).map(({ dish_id, restaurantId }) => ({ id: dish_id, restaurantId })),
         ...(shown.length === 1 ? { focusId: shown[0].dish_id } : {}),
       };
-      showSuggestions(shown, 1, weatherSource);
+      showSuggestions(shown, 1, food.quantity, weatherSource);
       const count = shown.length;
       if (count < requested) {
         reply(`I found ${count} ${count === 1 ? 'match' : 'matches'} within your preferences and limits. `);
@@ -326,7 +329,7 @@ export async function runGenieTurn(input: {
         if (offer?.city && offer.city !== options.city) return reply('Your delivery city changed. What would you like to search for here?');
         const item = plan.position === undefined ? offer?.focusId : offer?.ids[plan.position - 1];
         if (!offer || !item) return reply('Which dish would you like? Ask for options to see the current menu.');
-        return addDish(item, offer.food);
+        return addDish(item, { ...offer.food, quantity: plan.quantity ?? offer.food.quantity });
       }
       case 'more': {
         const offer = state.options;
@@ -359,7 +362,7 @@ export async function runGenieTurn(input: {
         const firstPosition = offer.ids.length + 1;
         offer.ids.push(...shown.map(({ dish_id }) => dish_id));
         offer.focusId = shown.length === 1 ? shown[0].dish_id : undefined;
-        showSuggestions(shown, firstPosition);
+        showSuggestions(shown, firstPosition, offer.food.quantity);
         return reply((shown.length === 1 ? 'Here’s the next match for your request. ' : 'Here are the next matches for your request. ') + choicePrompt());
       }
       case 'quantity':
@@ -369,7 +372,7 @@ export async function runGenieTurn(input: {
         if (!item) return reply(hinglish ? 'Kaunsi dish change karni hai?'
           : cart.items.length ? 'Which dish in your cart should I change?' : 'Your cart is empty. Which dish would you like to add?');
         if (plan.kind === 'remove' || plan.kind === 'quantity') {
-          if (plan.kind === 'quantity' && (plan.quantity < 0 || plan.quantity > 50)) return reply('How many portions would you like? I can set up to 50 per dish.');
+          if (plan.kind === 'quantity' && (plan.quantity < 0 || plan.quantity > maxDishQuantity)) return reply(`How many portions would you like? I can set up to ${maxDishQuantity} per dish.`);
           const next = await change(plan.kind === 'remove'
             ? { operation: 'remove', dish_id: item.dish.id }
             : { operation: 'set_quantity', dish_id: item.dish.id, quantity: plan.quantity,
@@ -400,7 +403,7 @@ export async function runGenieTurn(input: {
         let food = budget === undefined ? plan.food : { ...plan.food, max_total_paise: budget };
         if (budget !== undefined) state.pendingSearchBudgetPaise = budget;
         delete state.options;
-        if (food.quantity < 1 || food.quantity > 50) return reply('How many portions would you like? I can add between 1 and 50.');
+        if (food.quantity < 1 || food.quantity > maxDishQuantity) return reply(`How many portions would you like? I can add between 1 and ${maxDishQuantity}.`);
         if (cart.restaurant && food.restaurant && !cart.restaurant.name.toLowerCase().includes(food.restaurant.toLowerCase())) {
           return reply(`Your cart is from ${cart.restaurant.name}. Would you like to clear it before ordering from ${food.restaurant}?`);
         }

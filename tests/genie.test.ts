@@ -705,6 +705,47 @@ test('a broad “I want” request offers dishes before changing the cart', asyn
   assert(placed(await shopper.send('yes', quote.approval_id)));
 });
 
+test('Genie recommends one eligible dish while browsing and previews a delegated choice', async (t) => {
+  const { user, db } = await fixture(t);
+  const shopper = await user({ allergens: ['peanut'] });
+  const catalogue = await db.dish.findMany({
+    where: { restaurant: { city: 'Hyderabad', isOpen: true },
+      name: { contains: 'biryani', mode: 'insensitive' }, vegType: 'veg', price: { lt: 300 } },
+    select: { price: true, rating: true, allergens: true },
+  });
+  const eligible = catalogue.filter(({ allergens }) => !allergens.includes('peanut'));
+  assert(eligible.length >= 3);
+
+  const browsed = await shopper.send('I want biryani under 300');
+  const offer = browsed.find((event) => event.type === 'suggestions');
+  assert(offer && offer.suggestions.length === 3, text(browsed));
+  const [recommended, ...others] = offer.suggestions;
+  assert.equal(recommended.recommendation, 'rating');
+  assert.equal(recommended.rating, Math.max(...eligible.map(({ rating }) => rating)));
+  assert(others.every(({ recommendation }) => recommendation === undefined));
+  assert(offer.suggestions.every(({ name, veg_type, price_paise, allergens }) => /biryani/i.test(name)
+    && veg_type === 'veg' && price_paise < 30_000 && !allergens.includes('peanut')));
+  assert.deepEqual((await shopper.history()).turns.at(-1)?.suggestions, offer.suggestions);
+  assert.deepEqual((await shopper.cart()).items, []);
+  assert(!used(browsed, 'add_to_cart'));
+
+  const byDelivery = await shopper.send('Show me the fastest delivery for veg biryani under ₹300');
+  const fastest = byDelivery.find((event) => event.type === 'suggestions')?.suggestions;
+  const earliestDelivery = fastest?.[0]?.eta_minutes;
+  assert(fastest && earliestDelivery != null, text(byDelivery));
+  assert.equal(fastest[0].recommendation, 'delivery');
+  assert(fastest.every(({ eta_minutes }) => eta_minutes !== null && eta_minutes >= earliestDelivery));
+  assert.deepEqual((await shopper.cart()).items, []);
+
+  const delegated = await shopper.send('Pick the cheapest veg biryani under ₹300 for me');
+  const quote = preview(delegated);
+  assert.equal(quote.items.length, 1);
+  assert.equal(quote.total_paise, Math.min(...eligible.map(({ price }) => price)) * 100);
+  assert.match(text(delegated), /Lowest-priced match/i);
+  assert(!placed(delegated));
+  assert(placed(await shopper.send('yes', quote.approval_id)));
+});
+
 test('Genie separates Rs budgets, spice preferences and meal descriptions from dish names', async (t) => {
   const { user } = await fixture(t);
   const shopper = await user({ diet: 'nonveg', allergens: ['peanuts'] });

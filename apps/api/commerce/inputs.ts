@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { dishPriorities } from '../../../src/dish-ranking.js';
 import { allergenList, dietInput } from '../accounts/validation.js';
 
 const queryNumber = (schema: z.ZodNumber) => z.union([
@@ -40,6 +41,7 @@ export const menuInput = menuFields.superRefine(checkRange);
 export const menuToolInput = menuInput.safeExtend({ restaurant_id: restaurantId });
 export const searchInput = menuFields.extend({
   cuisine: z.string().trim().min(1).max(60).optional(),
+  rank_dishes_by: z.enum(dishPriorities).optional(),
   open_only: queryBoolean.default(true),
   limit: queryNumber(z.int().min(1).max(50)).default(20),
 }).superRefine(checkRange);

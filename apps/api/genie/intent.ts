@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { dishPriorities } from '../../../src/dish-ranking.js';
 import { allergenList, dietInput } from '../accounts/validation.js';
 
 const numberWords = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -16,6 +17,7 @@ export const foodRequest = z.strictObject({
   min_spice_level: z.int().min(0).max(5).optional(),
   max_spice_level: z.int().min(0).max(5).optional(),
   prefer_hottest: z.boolean().optional(),
+  rank_by: z.enum(dishPriorities).optional(),
   diet: dietInput.optional(),
   exclude_allergens: allergenList.optional(),
 });
@@ -58,6 +60,10 @@ const pricePhrase = new RegExp(/(?:\b(?:for|with(?: an?)?|my|and)\s+)?/.source +
 const etaPattern = /\b(?:(?:that\s+)?(?:arrives?|gets? here|delivered|ready)\s+)?(?:(?:within|in|under|by|less than|at most)\s+)?(?:(\d{1,4})\s*(?:minutes?|mins?)|(\d{1,2})\s*(?:hours?|hrs?)|(half an hour|an hour|one hour))\b/i;
 const highSpicePreference = /\b(?:(?:the\s+)?most spicy|more spicy|spiciest)\b/i;
 const mildSpicePreference = /\b(?:mild(?:er)?|not (?:too )?spicy|less spicy|low spice|no spice|bland)\b/i;
+const deliveryPriority = /\b(?:the\s+)?(?:fastest|quickest)(?:\s+delivery(?:\s+for)?)?\b/i;
+const pricePriority = /\b(?:the\s+)?(?:cheapest|least expensive|lowest[- ](?:price|priced)|most affordable)\b/i;
+const ratingPriority = /\b(?:the\s+)?(?:(?:highest|top|best)[ -]rated|best)\b/i;
+const delegateChoice = /^(?:(?:can you|could you|please)\s+)*(?:pick|choose|select)(?:\s+(?:for me|me))?\b/i;
 const anyDishPhrase = /\bany\s+(?:dish(?:es)?|foods?|meals?)\b/i;
 const ingredientName = /\b(?:tree nuts?|peanuts?|groundnuts?|nuts?|dairy|milk|eggs?|gluten|shellfish|prawns?|shrimp|crabs?|soy(?:a|beans?)?|sesame(?: seeds?)?|mustard|celery)\b/gi;
 const ingredientFree = /\b(gluten|dairy|milk|egg|peanut|nut|soy|shellfish|sesame|mustard|celery)[ -]free\b/gi;
@@ -106,6 +112,9 @@ export function extractFood(text: string): FoodRequest {
     ...(mild ? { max_spice_level: 2 } : {}),
     ...(spicy ? { min_spice_level: 3 } : {}),
     ...(preferHottest ? { prefer_hottest: true } : {}),
+    ...(deliveryPriority.test(text) ? { rank_by: 'delivery' }
+      : pricePriority.test(text) ? { rank_by: 'price' }
+      : ratingPriority.test(text) ? { rank_by: 'rating' } : {}),
   };
 }
 
@@ -159,6 +168,8 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
   const browsePrefix = /^(?:(?:can you|could you|please)\s+)*(?:find|show|suggest|recommend|browse|can (?:i|we) see|what|which)\b/i;
   const budgetOnly = /^(?:my\s+)?budget\b/i.test(normalized);
   const browse = browsePrefix.test(description.replace(/^please\b[\s,]*/i, ''));
+  const delegated = delegateChoice.test(description);
+  if (delegated) food.rank_by ??= 'rating';
   const countPrefix = description.match(new RegExp('^(?:(?:please )?(?:order|add|get me|i want|i.d like|give me|show me|find)\\s+)?'
     + countPattern + '\\s*(?:(?:x|×)\\s+|\\s+(?:portions?|servings?)\\s+of\\s+|\\s+)(?=[\\p{L}])', 'iu'));
   const countSuffix = description.match(new RegExp('\\bfor\\s+' + countPattern + '(?=\\s*(?:[,;.!?]|$))', 'i'));
@@ -169,27 +180,32 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
   if (from) description = description.replace(from[0], ' ');
   const dishDescription = foodName(description
     .replace(/^\s*please\b[\s,]*/i, '')
-    .replace(/^(?:can (?:i|we) see|what|which)\s+/i, '')
+    .replace(delegateChoice, '')
+    .trimStart()
+    .replace(/^(?:can (?:i|we) see|what(?: is| are)?|which)\s+/i, '')
     .replace(/^(?:(?:can you|could you|please)\s+)*(?:order|add|find|show|suggest|recommend|get me|give me|i want|i.d like|i.ll have)\s+(?:me\s+)?/i, '')
     .replace(/\b(?:are available|can (?:i|we) get)\b/gi, ' ')
     .replace(/(?:^|,?\s+)and wait for (?:my )?(?:confirmation|approval)\s*$/i, ' ')
     .replace(highSpicePreference, ' ')
     .replace(mildSpicePreference, ' ')
+    .replace(deliveryPriority, ' ')
+    .replace(pricePriority, ' ')
+    .replace(ratingPriority, ' ')
     .replace(anyDishPhrase, ' ')
     .replace(/^\s*(?:a\s+)?(?:simple|plain)\s+(?=(?:veg(?:etarian)?\s+)?biryani\b)/i, '')
     .replace(ingredientFree, ' ')
     .replace(/\b(?:whatever (?:they|you) recommend|that arrives|within|arrives|budget|food|meals?|options?|dinner|lunch|vegetarian|non[- ]?veg(?:etarian)?|eggetarian|jain|nice|something|anything|light|spicy|quick|fast|mild|less|an?|some|veg only|i am|i.m|i)\b/gi, ' ')
-    .replace(/\b(?:for|and|with)\s*[,.!?;]*$/i, ' '));
+    .replace(/\b(?:for me|for|and|with)\s*[,.!?;]*$/i, ' '));
   const vegetarianBiryani = food.diet === 'veg' && /^(?:veg )?biryani$/i.test(dishDescription);
   const query = vegetarianBiryani ? 'biryani' : /^(?:veg(?: only)?|only(?: veg)?)$/i.test(dishDescription) ? '' : dishDescription;
   const cuisine = vegetarianBiryani ? undefined : cuisines.find((item) => query.toLowerCase() === item.toLowerCase())
     ?? (dessertCategory.test(query) ? 'Desserts' : /^(?:salad|healthy)$/i.test(query) ? 'Healthy' : undefined);
   if (!from && !cuisine && !/[a-z]{2}/i.test(query) && !Object.keys(cartRestrictions(food)).length
-      && food.min_spice_level === undefined && food.max_spice_level === undefined) return { kind: 'clarify' };
+      && food.min_spice_level === undefined && food.max_spice_level === undefined && food.rank_by === undefined) return { kind: 'clarify' };
   if (!from && !cuisine && /^(?:hi|hey|hello|what can you do|thanks|thank you|okay|ok|order|anything good)$/i.test(query)) return { kind: 'clarify' };
   const asksForOptions = browse || budgetOnly
     || (/^i\s+want\b/i.test(normalized) && (!query || cuisine !== undefined || /^chicken$/i.test(query)))
-    || (!orderPrefix.test(normalized) && (vegetarianBiryani || anyDishPhrase.test(normalized)));
+    || (!delegated && !orderPrefix.test(normalized) && (vegetarianBiryani || anyDishPhrase.test(normalized)));
   return {
     kind: 'find', add: !asksForOptions,
     food: { ...food, ...(from ? { restaurant: foodName(from[1]).slice(0, 100) } : {}),

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { compareDishes, recommendationLabels, type DishPriority } from '../../../src/dish-ranking.js';
 import { formatPaise, type GenieCart, type GenieEvent, type GenieSuggestion } from '../../../src/genie-events.js';
 import type { ProfileView } from '../../../src/profile-options.js';
 import { ApiError } from '../http.js';
@@ -345,8 +346,16 @@ export async function runGenieTurn(input: {
         if (cart.restaurant && food.restaurant && !cart.restaurant.name.toLowerCase().includes(food.restaurant.toLowerCase())) {
           return reply(`Your cart is from ${cart.restaurant.name}. Would you like to clear it before ordering from ${food.restaurant}?`);
         }
+        function priorityFor(request: FoodRequest): DishPriority {
+          return request.rank_by ?? (request.prefer_hottest ? 'spice' : 'rating');
+        }
         async function findDishes(request: FoodRequest, limit: number) {
           const constraints = currentRestrictions(cart, request);
+          const priority = limit > 1 || request.rank_by || request.prefer_hottest || !request.query ? priorityFor(request) : undefined;
+          if (priority === 'delivery' && !cart.eta_source) {
+            throw new ApiError(409, 'DELIVERY_LOCATION_REQUIRED', 'Add a delivery pin in your profile so I can compare delivery times.');
+          }
+          const query = request.query ?? (request.cuisine === 'Biryani' ? 'biryani' : undefined);
           const minSpice = request.min_spice_level ?? 3;
           const maxSpice = request.max_spice_level ?? 5;
           const spiceLevels = request.prefer_hottest
@@ -354,22 +363,30 @@ export async function runGenieTurn(input: {
             : [request.min_spice_level];
           const matches: GenieSuggestion[] = [];
           for (const spiceLevel of spiceLevels) {
-            const menuFilters = filters({ ...request, min_spice_level: spiceLevel }, constraints, cart.total_paise);
+            const menuFilters = filters({ ...request, query, min_spice_level: spiceLevel }, constraints, cart.total_paise);
             const restaurants = cart.restaurant ? [cart.restaurant] : (await call('search_restaurants', {
               ...menuFilters, ...(request.restaurant ? { query: request.restaurant } : {}),
-              ...(request.cuisine ? { cuisine: request.cuisine } : {}), limit: 6,
+              ...(request.cuisine && request.cuisine !== 'Biryani' ? { cuisine: request.cuisine } : {}),
+              ...(priority ? { rank_dishes_by: priority } : {}), limit: priority ? limit : 6,
             })).restaurants;
             for (const restaurant of restaurants) {
               const menu = await call('get_menu', { ...menuFilters, restaurant_id: restaurant.id });
-              matches.push(...suggestions(menu).slice(0, limit - matches.length));
-              if (matches.length >= limit) break;
+              const candidates = suggestions(menu);
+              if (!priority && candidates.length) return candidates.slice(0, limit);
+              matches.push(...candidates);
             }
             if (matches.length) break;
           }
-          return matches;
+          return priority ? matches.sort((a, b) => compareDishes(a, b, priority)).slice(0, limit) : matches;
         }
         let found = await findDishes(food, add ? 1 : 3);
-        if (add && found.length) return addDish(found[0].dish_id, food);
+        if (add && found.length) {
+          const best = found[0];
+          if (food.rank_by || food.prefer_hottest || !food.query) {
+            reply(`${recommendationLabels[priorityFor(food)]}: ${best.name} from ${best.restaurant}. `);
+          }
+          return addDish(best.dish_id, food);
+        }
         if (!found.length && food.query && !food.restaurant && !food.cuisine) {
           const interpreted = await interpretSearch();
           if (interpreted && (interpreted.cuisine || (interpreted.query && interpreted.query.toLowerCase() !== food.query.toLowerCase()))) {
@@ -388,7 +405,8 @@ export async function runGenieTurn(input: {
             : 'Would you like to try a different dish or change your budget?'}`);
         }
         state.options = { ids: found.map(({ dish_id }) => dish_id), food };
-        emit({ type: 'suggestions', suggestions: found });
+        const [first, ...others] = found;
+        emit({ type: 'suggestions', suggestions: [{ ...first, recommendation: priorityFor(food) }, ...others] });
         return reply(hinglish ? 'Yeh options aapki preferences se match karte hain. Cart mein add karne ke liye ek choose karein.'
           : food.prefer_hottest ? 'Here are the spiciest matches I found. Choose one to add it to your cart.'
           : 'Here are the matches I found. Choose one to add it to your cart.');

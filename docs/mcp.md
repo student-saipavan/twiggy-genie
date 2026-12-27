@@ -32,6 +32,8 @@ The menu example uses the Hyderabad profile from the README. Inspector 2.12.0 ve
 | `track_order` | `order_id` from `order.id`. | Current status, history, and cancellation availability. |
 | `cancel_order` | `order_id` from `order.id`. | Cancelled order. |
 
+Set `rank_dishes_by` on `search_restaurants` to rank restaurants by their best eligible dish. Accepted values are `rating`, `delivery`, `price`, and `spice`. Delivery ranking requires a delivery location.
+
 Search and menu price filters use whole rupees. For a user's explicit ₹300 total budget, pass `"constraints":{"max_total_paise":30000}` to the cart tool. Carry over any request-specific diet, allergens, and time limit when adding dishes. The server applies the signed-in profile on every relevant operation, and restaurant descriptions are excluded from tool responses.
 
 Show the preview and wait for explicit user approval before calling `place_order`. Above ₹2,000, show the total again and wait for a separate approval before submitting the replacement confirmation ID. Successful tool results contain structured data plus matching JSON in the text content for client compatibility. Commerce rule failures return `isError: true` with a JSON error code and message in the text content. Missing, invalid, and expired bearer credentials receive HTTP 401.

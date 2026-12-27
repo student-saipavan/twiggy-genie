@@ -39,6 +39,8 @@ const searches: Array<[message: string, expected: Partial<FoodRequest>]> = [
   ['i want desert under 1000', { cuisine: 'Desserts', max_total_paise: 99_999 }],
   ['Show simple deserts under ₹100', { cuisine: 'Desserts', max_total_paise: 9_999 }],
   ['Show Desert Rose Cake', { query: 'Desert Rose Cake' }],
+  ['Show me the fastest delivery for veg biryani under ₹400', { query: 'biryani', diet: 'veg', rank_by: 'delivery', max_total_paise: 39_999 }],
+  ['What is the highest-rated biryani under ₹300?', { cuisine: 'Biryani', rank_by: 'rating', max_total_paise: 29_999 }],
 ];
 
 test('shopping language preserves filters and keeps modifiers out of the dish query', () => {
@@ -67,5 +69,8 @@ test('portion counts and polite follow-ups resolve to the intended cart action',
   });
   assert.deepEqual(localPlan('Order under ₹300 and wait for my confirmation'), {
     kind: 'find', add: true, food: { quantity: 1, max_total_paise: 29_999 },
+  });
+  assert.deepEqual(localPlan('Pick the cheapest veg biryani under ₹300 for me'), {
+    kind: 'find', add: true, food: { quantity: 1, query: 'biryani', diet: 'veg', rank_by: 'price', max_total_paise: 29_999 },
   });
 });

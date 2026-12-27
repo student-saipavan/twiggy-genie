@@ -6,6 +6,7 @@ import {
   type GenieOrder, type GeniePreview, type GenieSuggestion, type GenieTool,
 } from '../../../src/genie-events';
 import { allergenLabels, dietLabels, type ProfileView } from '../../../src/profile-options';
+import { recommendationLabels } from '../../../src/dish-ranking';
 import { useGenieVoice } from './genie-voice';
 import { GroupHost } from './group-host';
 import type { GroupHostView } from '../../../src/group-orders';
@@ -35,6 +36,7 @@ function DishOption({ dish, index, busy, add }: { dish: GenieSuggestion; index: 
   const price = formatPaise(dish.price_paise);
   return <li className="dish-option">
     <div className="dish-option-heading">
+      {dish.recommendation && <strong className="dish-recommendation">{recommendationLabels[dish.recommendation]}</strong>}
       <h2>{dish.name}</h2>
       <p>{dish.restaurant}</p>
     </div>

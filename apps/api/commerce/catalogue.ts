@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '../../../src/generated/prisma/client.js';
+import { compareDishes } from '../../../src/dish-ranking.js';
 import type { AccountSession } from '../accounts/sessions.js';
 import { ApiError } from '../http.js';
 import { deliveryLocation, estimateDelivery, estimateTravel, type Travel } from './eta.js';
@@ -73,6 +74,8 @@ function criteria(session: AccountSession, filters: MenuInput) {
 
 export async function searchRestaurants(db: PrismaClient, session: AccountSession, filters: SearchInput) {
   const { location, restrictions } = criteria(session, filters);
+  const priority = filters.rank_dishes_by;
+  if (priority === 'delivery' && !location) throw missingDeliveryLocation();
   const restaurants = await db.restaurant.findMany({
     where: {
       city: session.user.profile.city,
@@ -90,17 +93,23 @@ export async function searchRestaurants(db: PrismaClient, session: AccountSessio
     if (dishes.length === 0) return [];
     const price = Math.min(...dishes.map((dish) => dish.price));
     const etas = dishes.flatMap((dish) => estimateDelivery(dish.prepMinutes, travel) ?? []);
-    return [{
+    const result = {
       ...restaurantView(restaurant, travel),
       matching_dishes: dishes.length,
       from_price: price,
       fastest_eta_minutes: etas.length ? Math.min(...etas) : null,
       within_default_budget: price <= session.user.profile.budget,
-    }];
+    };
+    const best = priority ? dishes.map((dish) => dishView(dish, travel))
+      .reduce((best, dish) => compareDishes(dish, best, priority) < 0 ? dish : best) : undefined;
+    return [{ result, best }];
   });
 
-  matches.sort((a, b) => Number(b.within_default_budget) - Number(a.within_default_budget) || b.rating - a.rating || a.id.localeCompare(b.id));
-  return { city: session.user.profile.city, eta_source: location?.source ?? null, count: matches.length, restaurants: matches.slice(0, filters.limit) };
+  matches.sort(({ result: a, best: bestA }, { result: b, best: bestB }) =>
+    (priority && bestA && bestB ? compareDishes(bestA, bestB, priority) : 0)
+    || Number(b.within_default_budget) - Number(a.within_default_budget) || b.rating - a.rating || a.id.localeCompare(b.id));
+  return { city: session.user.profile.city, eta_source: location?.source ?? null, count: matches.length,
+    restaurants: matches.slice(0, filters.limit).map(({ result }) => result) };
 }
 
 export async function getMenu(db: PrismaClient, session: AccountSession, id: string, filters: MenuInput) {

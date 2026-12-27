@@ -1,6 +1,7 @@
 import type { output } from 'zod';
 import type { cartOutput, orderOutput, previewOutput } from '../apps/api/mcp/schemas.js';
 import type { McpToolName } from './generated/prisma/enums.js';
+import type { DishPriority } from './dish-ranking.js';
 
 export type GenieCart = output<typeof cartOutput>;
 export type GenieOrder = output<typeof orderOutput>;
@@ -28,6 +29,7 @@ export type GenieSuggestion = {
   spice_level: number;
   veg_type: 'veg' | 'egg' | 'nonveg';
   allergens: string[];
+  recommendation?: DishPriority;
 };
 export type GenieTool = McpToolName;
 export type WeatherSource = 'open-meteo' | 'met-norway';

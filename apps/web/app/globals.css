@@ -175,6 +175,7 @@ form { display: grid; gap: 1rem; }
 }
 .dish-option + .dish-option { border-top: 1px solid var(--line); }
 .dish-option-heading { grid-area: name; }
+.dish-recommendation { display: block; color: var(--accent); font-size: .875rem; font-weight: 600; margin-bottom: .2rem; }
 .dish-option-heading h2 { font-family: inherit; text-wrap: wrap; font-size: 1.08rem; line-height: 1.25; margin: 0 0 .12rem; }
 .dish-option-heading p, .dish-restrictions { color: var(--quiet); font-size: .875rem; }
 .dish-metrics {

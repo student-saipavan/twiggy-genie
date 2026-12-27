@@ -8,7 +8,7 @@ import type { ownedGroupSuggestion } from '../groups/routes.js';
 import { previewOutput } from '../mcp/schemas.js';
 import type { GenieConversation } from './conversation.js';
 import { isHinglishApproval, isHinglishDecline, normalizeHinglish } from './hinglish.js';
-import { cartRestrictions, extractFood, isApproval, isDecline, localPlan, maxRecommendations, type CartRestrictions, type ChatPlan, type FoodRequest } from './intent.js';
+import { cartRestrictions, extractFood, isApproval, isDecline, localPlan, maxRecommendations, refineRecommendation, type CartRestrictions, type ChatPlan, type FoodRequest } from './intent.js';
 import { mealPicks, weatherPicks } from './meal-time.js';
 import type { genieMcp, ToolResult } from './mcp-client.js';
 import type { GenieInterpreter, ModelUsage } from './model.js';
@@ -335,20 +335,32 @@ export async function runGenieTurn(input: {
             ? 'Would you like another serving of a dish in your cart or a different dish?'
             : 'What dish or kind of food would you like me to look for?');
         }
+        offer.food = refineRecommendation(offer.food, explicit);
+        if ((offer.food.min_spice_level ?? 0) > (offer.food.max_spice_level ?? 5)) {
+          return reply('The spice preferences conflict. Would you like to start a new search with a different spice level?');
+        }
         const menuFilters = filters(offer.food, currentRestrictions(cart, offer.food), cart.total_paise);
-        for (const [index, next] of offer.remaining.entries()) {
+        const limit = plan.limit ?? 1;
+        const query = plan.query?.toLowerCase();
+        const shown: MenuSuggestion[] = [];
+        const checked = new Set<string>();
+        for (const next of offer.remaining) {
           if (cart.restaurant && cart.restaurant.id !== next.restaurantId) continue;
           const menu = await call('get_menu', { ...menuFilters, restaurant_id: next.restaurantId });
           const dish = suggestions(menu).find(({ dish_id }) => dish_id === next.id);
+          if (dish && query && !dish.name.toLowerCase().includes(query)) continue;
+          checked.add(next.id);
           if (!dish) continue;
-          offer.remaining = offer.remaining.slice(index + 1);
-          offer.ids.push(dish.dish_id);
-          offer.focusId = dish.dish_id;
-          showSuggestions([dish], offer.ids.length);
-          return reply('Here’s the next match for your request. ' + choicePrompt());
+          shown.push(dish);
+          if (shown.length === limit) break;
         }
-        offer.remaining = [];
-        return reply('That’s the last recommendation I have for this search. Would you like to try a different dish or change your budget?');
+        offer.remaining = offer.remaining.filter(({ id }) => !checked.has(id));
+        if (!shown.length) return reply('I couldn’t find another match in this list. What else would you like to look for?');
+        const firstPosition = offer.ids.length + 1;
+        offer.ids.push(...shown.map(({ dish_id }) => dish_id));
+        offer.focusId = shown.length === 1 ? shown[0].dish_id : undefined;
+        showSuggestions(shown, firstPosition);
+        return reply((shown.length === 1 ? 'Here’s the next match for your request. ' : 'Here are the next matches for your request. ') + choicePrompt());
       }
       case 'quantity':
       case 'remove':

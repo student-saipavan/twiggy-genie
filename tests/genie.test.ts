@@ -769,6 +769,42 @@ test('Genie recommends one eligible dish while browsing and previews a delegated
   assert(placed(await shopper.send('yes', quote.approval_id)));
 });
 
+test('ranked dish descriptions and listing commands leave the cart empty', async (t) => {
+  const { user } = await fixture(t);
+  const shopper = await user();
+  for (const [message, count, name, budget] of [
+    ['Show me top 4 paneer dishes under ₹500, no peanuts', 4, /paneer/i, 50_000],
+    ['List 4 paneer dishes under ₹500, no peanuts', 4, /paneer/i, 50_000],
+    ['Show me 3 dosas under ₹300, no peanuts', 3, /dosa/i, 30_000],
+  ] as const) {
+    const result = await shopper.send(message);
+    const cards = result.find((event) => event.type === 'suggestions')?.suggestions;
+    assert.equal(cards?.length, count, text(result));
+    assert(cards?.every((dish) => name.test(dish.name) && dish.price_paise < budget && !dish.allergens.includes('peanut')));
+    assert(!used(result, 'add_to_cart'));
+    assert.deepEqual((await shopper.cart()).items, []);
+  }
+});
+
+test('a request for another dish keeps the original search and applies stricter limits', async (t) => {
+  const { user } = await fixture(t);
+  const shopper = await user();
+  const first = await shopper.send('I want the best dosa under ₹400, no peanuts');
+  const original = first.find((event) => event.type === 'suggestions')?.suggestions[0];
+  assert(original, text(first));
+  const followUp = await shopper.send('Show another dosa under ₹300, no eggs');
+  const next = followUp.find((event) => event.type === 'suggestions')?.suggestions[0];
+  assert(next, text(followUp));
+  assert.notEqual(next.dish_id, original.dish_id);
+  assert.match(next.name, /dosa/i);
+  assert(next.price_paise < 30_000 && !next.allergens.some((value) => value === 'egg' || value === 'peanut'));
+  const quote = preview(await shopper.send('Add option #2'));
+  assert.equal(quote.items[0].dish_id, next.dish_id);
+  const cart = await shopper.cart();
+  assert.equal(cart.constraints.max_total_paise, 29_999);
+  assert.deepEqual(new Set(cart.constraints.exclude_allergens), new Set(['egg', 'peanut']));
+});
+
 test('Genie explains why a full cart budget blocks more recommendations', async (t) => {
   const { user } = await fixture(t);
   const shopper = await user();

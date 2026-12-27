@@ -50,6 +50,25 @@ test('shopping language preserves filters and keeps modifiers out of the dish qu
   }
 });
 
+test('ranked lists keep dish wording and option counts separate from the cart quantity', () => {
+  const examples: Array<[string, number, Partial<FoodRequest>]> = [
+    ['Show me top 4 paneer dishes under ₹500, no peanuts', 4, { query: 'paneer', max_total_paise: 49_999, exclude_allergens: ['peanut'] }],
+    ['Show me 4 options for paneer under ₹500', 4, { query: 'paneer', max_total_paise: 49_999 }],
+    ['List 4 paneer dishes under ₹500', 4, { query: 'paneer', max_total_paise: 49_999 }],
+    ['Show me 3 dosas under ₹300', 3, { query: 'dosa', max_total_paise: 29_999 }],
+    ['Recommend three desserts under ₹300', 3, { cuisine: 'Desserts', max_total_paise: 29_999 }],
+    ['Show me the top four paneer dishes under ₹500', 4, { query: 'paneer', max_total_paise: 49_999 }],
+    ['List the four cheapest dishes under ₹500', 4, { rank_by: 'price', max_total_paise: 49_999 }],
+    ['Show top 3 vegetarian dishes under ₹300', 3, { diet: 'veg', max_total_paise: 29_999 }],
+    ['Show top 4 varieties of dosa under ₹500', 4, { query: 'dosa', max_total_paise: 49_999 }],
+    ['Show top 4 idlis under ₹500', 4, { query: 'idli', max_total_paise: 49_999 }],
+    ['Give me 3 options', 3, {}],
+  ];
+  for (const [message, limit, food] of examples) {
+    assert.deepEqual(localPlan(message), { kind: 'find', add: false, limit, food: { quantity: 1, ...food } }, message);
+  }
+});
+
 test('portion counts and polite follow-ups resolve to the intended cart action', () => {
   const orders: Array<[string, number]> = [
     ['Give me two servings of Mysore Masala Dosa under ₹900', 89_999],
@@ -66,9 +85,13 @@ test('portion counts and polite follow-ups resolve to the intended cart action',
   }
   assert.deepEqual(localPlan('Add the second one'), { kind: 'choose', position: 2 });
   assert.deepEqual(localPlan('Add option 4'), { kind: 'choose', position: 4 });
-  for (const message of ['show another', 'some more', 'one more']) {
+  assert.deepEqual(localPlan('Add option #4'), { kind: 'choose', position: 4 });
+  for (const message of ['show another', 'some more', 'one more', 'Can you show me another?', 'Could I see another option?',
+    'What else do you have?', 'One more, no peanuts', 'Show another under ₹250']) {
     assert.deepEqual(localPlan(message), { kind: 'more' }, message);
   }
+  assert.deepEqual(localPlan('Show another dosa under ₹300, no eggs'), { kind: 'more', query: 'dosa' });
+  assert.deepEqual(localPlan('Show me two more'), { kind: 'more', limit: 2 });
   assert.deepEqual(localPlan('I want top 4 biryani under 300'), {
     kind: 'find', add: false, limit: 4, food: { quantity: 1, cuisine: 'Biryani', max_total_paise: 29_999 },
   });

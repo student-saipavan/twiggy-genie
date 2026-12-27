@@ -6,8 +6,15 @@ const numberWords = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seve
 const countValues = '\\d{1,2}|' + numberWords.join('|');
 const countPattern = '(' + countValues + ')';
 export const maxRecommendations = 50;
-const topCount = new RegExp('\\btop\\s+' + countPattern + '\\b', 'i');
-const optionCount = new RegExp('\\b(show(?: me)?|give me|i want|list|suggest|recommend)\\s+' + countPattern + '\\s+options?\\b', 'i');
+const recommendationCount = '(\\d{1,3}|' + numberWords.join('|') + ')';
+const listVerb = '(?:show(?: me)?|find(?: me)?|list|suggest|recommend|browse|can (?:i|we) see)';
+const topCount = new RegExp('\\b(?:the\\s+)?top\\s+' + recommendationCount + '\\b', 'i');
+const optionCount = new RegExp('\\b(' + listVerb + '|give me|i want)\\s+(?:the\\s+)?' + recommendationCount + '\\s+options?(?:\\s+(?:for|of))?\\b', 'i');
+const listCount = new RegExp('\\b(' + listVerb + ')\\s+(?:the\\s+)?' + recommendationCount
+  + '\\b(?=\\s+(?!(?:portions?|servings?|x)\\b)\\p{L})', 'iu');
+const anotherRequest = /^(?:(?:can you|could you)\s+)?(?:(?:show|give) (?:me )?|(?:can|could) (?:i|we) see )?(?:one more(?: (?:dish|option))?|some more(?: (?:dishes|options))?|more(?: (?:dishes|options))?|another(?: (?:one|dish|option))?|(?:the )?next(?: (?:one|dish|option))?)$|^what else (?:do you have|is available)$/i;
+const moreCount = new RegExp('^(?:(?:' + listVerb + '|give me)\\s+)?' + recommendationCount + '\\s+more(?:\\s+(?:dishes|options))?$', 'i');
+const anotherDish = /^(?:show(?: me)?|find(?: me)?|give me)\s+another\s+(.+)$/i;
 const cuisines = ['South Indian', 'North Indian', 'Street Food', 'Chinese', 'Biryani', 'Healthy', 'Desserts', 'Seafood'];
 const dessertCategory = /^(?:(?:a\s+)?(?:simple|plain)\s+)?(?:desserts?|deserts?|sweets?)$/i;
 
@@ -37,8 +44,9 @@ export type ChatPlan =
   | { kind: 'swap'; target?: string; replacement?: string; lessSpicy: boolean }
   | { kind: 'remove'; target?: string }
   | { kind: 'choose'; position?: number }
+  | { kind: 'more'; limit?: number; query?: string }
   | { kind: 'track' | 'cancel'; orderId?: string }
-  | { kind: 'cart' | 'clear' | 'preview' | 'clarify' | 'clarify_new' | 'more' };
+  | { kind: 'cart' | 'clear' | 'preview' | 'clarify' | 'clarify_new' };
 
 export function isApproval(text: string) {
   return /^(?:yes(?:,?\s+please|,?\s+place (?:it|the order))?|confirm(?: (?:it|the order))?|place (?:it|the order))[.!]?$/i.test(text.trim());
@@ -127,15 +135,38 @@ export function cartRestrictions(food: FoodRequest): CartRestrictions {
   return Object.fromEntries(Object.entries({ max_total_paise, max_eta_minutes, diet, exclude_allergens }).filter(([, value]) => value !== undefined));
 }
 
+export function refineRecommendation(food: FoodRequest, request: FoodRequest): FoodRequest {
+  const diets = ['nonveg', 'eggetarian', 'veg', 'jain'] as const;
+  const narrowed = { ...food };
+  if (request.max_total_paise !== undefined) {
+    narrowed.max_total_paise = Math.min(request.max_total_paise, food.max_total_paise ?? Infinity);
+  }
+  if (request.max_eta_minutes !== undefined) {
+    narrowed.max_eta_minutes = Math.min(request.max_eta_minutes, food.max_eta_minutes ?? Infinity);
+  }
+  if (request.diet && diets.indexOf(request.diet) > diets.indexOf(food.diet ?? 'nonveg')) narrowed.diet = request.diet;
+  if (request.exclude_allergens?.length) {
+    const merged = allergenList.safeParse([...new Set([...(food.exclude_allergens ?? []), ...request.exclude_allergens])]);
+    narrowed.exclude_allergens = merged.success ? merged.data : ['unverified_ingredient'];
+  }
+  if (request.min_spice_level !== undefined) {
+    narrowed.min_spice_level = Math.max(request.min_spice_level, food.min_spice_level ?? 0);
+  }
+  if (request.max_spice_level !== undefined) {
+    narrowed.max_spice_level = Math.min(request.max_spice_level, food.max_spice_level ?? 5);
+  }
+  return narrowed;
+}
+
 function foodName(text: string) {
-  return text.replace(/\bbiryanis\b/gi, 'biryani').replace(/\bdosas\b/gi, 'dosa')
+  return text.replace(/\b(biryani|dosa|idli)s\b/gi, '$1')
     .replace(/\b(?:please|for the office|for dinner|for lunch|tonight)\b/gi, ' ')
     .replace(/\s+/g, ' ').trim().replace(/^[\s,.!?]+|[\s,.!?]+$/g, '');
 }
 
 export function localPlan(text: string, food = extractFood(text)): ChatPlan {
   const normalized = text.trim().replace(/[.!?]+$/g, '').replace(/,?\s+please$/i, '');
-  const requested = normalized.match(topCount)?.[1] ?? normalized.match(optionCount)?.[2];
+  const requested = normalized.match(topCount)?.[1] ?? normalized.match(optionCount)?.[2] ?? normalized.match(listCount)?.[2];
   const requestedCount = requested === undefined ? undefined : count(requested);
   const resultLimit = requestedCount === undefined ? {} : { limit: Math.max(1, requestedCount) };
   if (/^(?:suggest a meal for now|what should i eat now|what can i eat right now)(?:$|[\s,])/i.test(normalized)) {
@@ -149,11 +180,8 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
   if (/^(?:checkout|check out|(?:review|preview)(?: my| the)? (?:cart|order)|i.m ready to order)$/i.test(normalized)) return { kind: 'preview' };
   if (/^(?:(?:show me |give me |can i get )?(?:a )?(?:new|fresh) (?:cart |order )?preview|preview again|refresh (?:my |the )?preview)(?: please)?$/i.test(normalized)) return { kind: 'preview' };
   if (/^new$/i.test(normalized)) return { kind: 'clarify_new' };
-  if (/^(?:(?:show|give) (?:me )?)?(?:one more(?: (?:dish|option))?|some more(?: (?:dishes|options))?|more(?: (?:dishes|options))?|another(?: (?:one|dish|option))?|(?:the )?next(?: (?:one|dish|option))?)$/i.test(normalized)) {
-    return { kind: 'more' };
-  }
   if (/^(?:add|take) (?:it|this(?: one)?|that(?: one)?)$/i.test(normalized)) return { kind: 'choose' };
-  const option = normalized.match(new RegExp('^(?:add |take |i want |get me |choose )?(?:the )?(?:option |number )?(first|second|third|fourth|fifth|'
+  const option = normalized.match(new RegExp('^(?:add |take |i want |get me |choose )?(?:the )?(?:(?:option|number)\\s+)?#?(first|second|third|fourth|fifth|'
     + countValues + ')(?: one| option)?$', 'i'));
   if (option) return { kind: 'choose', position: ['first', 'second', 'third', 'fourth', 'fifth'].indexOf(option[1].toLowerCase()) + 1 || count(option[1]) };
 
@@ -173,14 +201,20 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
 
   let description = normalized.replace(allergenListPhrase, ' ').replace(restrictionPhrase, ' ')
     .replace(pricePhrase, ' ').replace(etaPattern, ' ').trim().replace(/^[\s,.!?;]+/, '');
-  description = description.replace(topCount, ' ').replace(optionCount, '$1 ').trim();
+  const followUp = foodName(description.replace(mildSpicePreference, ' ').replace(ingredientFree, ' '));
+  if (anotherRequest.test(followUp)) return { kind: 'more' };
+  const additional = followUp.match(moreCount);
+  if (additional) return { kind: 'more', limit: Math.max(1, count(additional[1])) };
+  const alternative = followUp.match(anotherDish);
+  if (alternative) return { kind: 'more', query: foodName(alternative[1].replace(/\bdish(?:es)?\b/gi, ' ')) };
+  description = description.replace(topCount, ' ').replace(optionCount, '$1 ').replace(listCount, '$1 ').trim();
   const usual = normalized.match(/^(?:please\s+)?(?:(?:order|reorder|add|get me|give me|can i have|i want|i['’]ll have|i['’]d like)\s+)?my usual(?:\s+(?:dish|meal|order))?\b[\s,]*(.*)$/i);
   if (usual && (!usual[1] || /^(?:from|under|below|less than|up to|at most|within|in \d|no|without|avoid|allergic to|please)\b|^₹/i.test(usual[1]))) {
     const restaurant = description.match(/\bfrom\s+([^,.!?;]+)/i);
     return { kind: 'usual', restaurant: restaurant ? foodName(restaurant[1]).slice(0, 100) : undefined };
   }
   const orderPrefix = /^(?:(?:can you|could you|please)\s+)*(?:order|add|get me|give me)\b/i;
-  const browsePrefix = /^(?:(?:can you|could you|please)\s+)*(?:find|show|suggest|recommend|browse|can (?:i|we) see|what|which)\b/i;
+  const browsePrefix = new RegExp('^(?:(?:can you|could you|please)\\s+)*(?:' + listVerb + '|what|which)\\b', 'i');
   const budgetOnly = /^(?:my\s+)?budget\b/i.test(normalized);
   const browse = browsePrefix.test(description.replace(/^please\b[\s,]*/i, ''));
   const delegated = delegateChoice.test(description);
@@ -198,7 +232,7 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
     .replace(delegateChoice, '')
     .trimStart()
     .replace(/^(?:can (?:i|we) see|what(?: is| are)?|which)\s+/i, '')
-    .replace(/^(?:(?:can you|could you|please)\s+)*(?:order|add|find|show|suggest|recommend|get me|give me|i want|i.d like|i.ll have)\s+(?:me\s+)?/i, '')
+    .replace(/^(?:(?:can you|could you|please)\s+)*(?:order|add|find|show|list|browse|suggest|recommend|get me|give me|i want|i.d like|i.ll have)(?:\s+(?:me\s+)?|$)/i, '')
     .replace(/\b(?:are available|can (?:i|we) get)\b/gi, ' ')
     .replace(/(?:^|,?\s+)and wait for (?:my )?(?:confirmation|approval)\s*$/i, ' ')
     .replace(highSpicePreference, ' ')
@@ -209,14 +243,14 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
     .replace(anyDishPhrase, ' ')
     .replace(/^\s*(?:a\s+)?(?:simple|plain)\s+(?=(?:veg(?:etarian)?\s+)?biryani\b)/i, '')
     .replace(ingredientFree, ' ')
-    .replace(/\b(?:whatever (?:they|you) recommend|that arrives|within|arrives|budget|food|meals?|options?|dinner|lunch|vegetarian|non[- ]?veg(?:etarian)?|eggetarian|jain|nice|something|anything|light|spicy|quick|fast|mild|less|an?|some|veg only|i am|i.m|i)\b/gi, ' ')
+    .replace(/\b(?:whatever (?:they|you) recommend|that arrives|within|arrives|budget|food|dish(?:es)?|meals?|options?|(?:varieties|types) of|dinner|lunch|vegetarian|non[- ]?veg(?:etarian)?|eggetarian|jain|nice|something|anything|light|spicy|quick|fast|mild|less|an?|some|veg only|i am|i.m|i)\b/gi, ' ')
     .replace(/\b(?:for me|for|and|with)\s*[,.!?;]*$/i, ' '));
   const vegetarianBiryani = food.diet === 'veg' && /^(?:veg )?biryani$/i.test(dishDescription);
   const query = vegetarianBiryani ? 'biryani' : /^(?:veg(?: only)?|only(?: veg)?)$/i.test(dishDescription) ? '' : dishDescription;
   const cuisine = vegetarianBiryani ? undefined : cuisines.find((item) => query.toLowerCase() === item.toLowerCase())
     ?? (dessertCategory.test(query) ? 'Desserts' : /^(?:salad|healthy)$/i.test(query) ? 'Healthy' : undefined);
   if (!from && !cuisine && !/[a-z]{2}/i.test(query) && !Object.keys(cartRestrictions(food)).length
-      && food.min_spice_level === undefined && food.max_spice_level === undefined && food.rank_by === undefined) return { kind: 'clarify' };
+      && food.min_spice_level === undefined && food.max_spice_level === undefined && food.rank_by === undefined && requestedCount === undefined) return { kind: 'clarify' };
   if (!from && !cuisine && /^(?:hi|hey|hello|what can you do|thanks|thank you|okay|ok|order|anything good)$/i.test(query)) return { kind: 'clarify' };
   const asksForOptions = browse || budgetOnly || requestedCount !== undefined
     || /^i\s+want\b/i.test(normalized)

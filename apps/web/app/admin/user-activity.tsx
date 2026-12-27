@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AdminActivity, AdminCustomer, AdminCustomers } from '../../../../src/admin';
-import { adminRequest, reportError } from './admin-request';
+import type { AdminActivity, AdminCustomer, AdminCustomerRef, AdminCustomers } from '../../../../src/admin';
+import { activityTime, ActivityPager, useActivityPage } from './activity-list';
 
 const eventLabels: Record<AdminActivity['events'][number]['type'], string> = {
   ACCOUNT_CREATED: 'Created account',
@@ -14,40 +14,9 @@ const eventLabels: Record<AdminActivity['events'][number]['type'], string> = {
   ORDER_CANCELLED: 'Cancelled an order',
 };
 
-const eventTime = new Intl.DateTimeFormat('en-IN', {
-  dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Kolkata',
-});
-
-function useActivityPage<T>(path: string, expired: () => void) {
-  const [result, setResult] = useState<T | null>(null);
-  const [error, setError] = useState('');
-  const [reload, setReload] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setResult(null);
-    setError('');
-    adminRequest<T>(path, { signal: controller.signal })
-      .then((value) => { if (!controller.signal.aborted) setResult(value); })
-      .catch((error: unknown) => { if (!controller.signal.aborted) reportError(error, expired, setError); });
-    return () => controller.abort();
-  }, [path, expired, reload]);
-
-  return { result, error, loading: !result && !error, refresh: () => setReload((value) => value + 1) };
-}
-
-function ActivityPager({ label, page, hasMore, loading, onPage }: {
-  label: string; page: number; hasMore?: boolean; loading: boolean; onPage: (page: number) => void;
+function CustomerTimeline({ customer, expired, onViewMcpActivity }: {
+  customer: AdminCustomerRef; expired: () => void; onViewMcpActivity: (customer: AdminCustomerRef) => void;
 }) {
-  if (page === 1 && !hasMore) return null;
-  return <nav className="admin-pagination" aria-label={label}>
-    <button className="secondary" type="button" disabled={page === 1 || loading} onClick={() => onPage(page - 1)}>Previous</button>
-    <span>Page {page}</span>
-    <button className="secondary" type="button" disabled={!hasMore || loading} onClick={() => onPage(page + 1)}>Next</button>
-  </nav>;
-}
-
-function CustomerTimeline({ customer, expired }: { customer: AdminCustomer; expired: () => void }) {
   const [page, setPage] = useState(1);
   const heading = useRef<HTMLHeadingElement>(null);
   const { result, error, loading, refresh } = useActivityPage<AdminActivity>(`/customers/${customer.id}/activity?page=${page}`, expired);
@@ -56,7 +25,10 @@ function CustomerTimeline({ customer, expired }: { customer: AdminCustomer; expi
   return <section className="admin-timeline" aria-labelledby="admin-timeline-heading" aria-busy={loading}>
     <div className="admin-panel-heading">
       <h3 id="admin-timeline-heading" ref={heading} tabIndex={-1}>Activity timeline<span className="sr-only"> for {customer.email}</span></h3>
-      <button className="secondary" type="button" disabled={loading} onClick={refresh}>Refresh activity</button>
+      <div className="admin-row-actions">
+        <button className="secondary" type="button" disabled={loading} onClick={refresh}>Refresh activity</button>
+        <button className="secondary" type="button" onClick={() => onViewMcpActivity(customer)}>View MCP activity</button>
+      </div>
     </div>
     {loading && <p role="status">Loading activity…</p>}
     {error && <p className="feedback error" role="alert">{error}</p>}
@@ -64,14 +36,31 @@ function CustomerTimeline({ customer, expired }: { customer: AdminCustomer; expi
     {result && result.events.length > 0 && <ol className="admin-list" aria-label="Customer activity timeline">
       {result.events.map(({ id, type, occurredAt, orderId }) => <li className="admin-restaurant" key={id}>
         <div><strong>{eventLabels[type]}</strong>{orderId && <p>Order {orderId}</p>}</div>
-        <time dateTime={occurredAt}>{eventTime.format(new Date(occurredAt))} IST</time>
+        <time dateTime={occurredAt}>{activityTime.format(new Date(occurredAt))} IST</time>
       </li>)}
     </ol>}
     <ActivityPager label="Activity pages" page={page} hasMore={result?.hasMore} loading={loading} onPage={setPage} />
   </section>;
 }
 
-export function UserActivityPanel({ expired }: { expired: () => void }) {
+export function UserActivityPanel({ expired, orderCustomer, backLabel, onBackToOrders, onViewMcpActivity }: {
+  expired: () => void; orderCustomer: AdminCustomerRef | null; backLabel: string; onBackToOrders: () => void;
+  onViewMcpActivity: (customer: AdminCustomerRef) => void;
+}) {
+  if (!orderCustomer) return <CustomerSearch expired={expired} onViewMcpActivity={onViewMcpActivity} />;
+
+  return <section className="admin-panel" aria-labelledby="activity-heading">
+    <div className="admin-panel-heading">
+      <div><h2 id="activity-heading">User activity</h2><p className="admin-activity-email">{orderCustomer.email}</p></div>
+      <button className="secondary" type="button" onClick={onBackToOrders}>{backLabel}</button>
+    </div>
+    <CustomerTimeline key={orderCustomer.id} customer={orderCustomer} expired={expired} onViewMcpActivity={onViewMcpActivity} />
+  </section>;
+}
+
+function CustomerSearch({ expired, onViewMcpActivity }: {
+  expired: () => void; onViewMcpActivity: (customer: AdminCustomerRef) => void;
+}) {
   const [search, setSearch] = useState('');
   const [email, setEmail] = useState('');
   const [page, setPage] = useState(1);
@@ -105,7 +94,7 @@ export function UserActivityPanel({ expired }: { expired: () => void }) {
               {selected ? 'Hide activity' : 'View activity'}
             </button>
           </div>
-          {selected && <CustomerTimeline customer={entry} expired={expired} />}
+          {selected && <CustomerTimeline customer={entry} expired={expired} onViewMcpActivity={onViewMcpActivity} />}
         </li>;
       })}
     </ul>}

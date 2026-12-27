@@ -142,6 +142,24 @@ test('cart edits enforce direct-ID guards, keep rejected edits atomic, and isola
   assert.equal(reset.constraints.max_total_paise, null);
 });
 
+test('mixed-dish ETA uses the longest prep time plus one trip and rejects a tighter deadline atomically', async (t) => {
+  const { baseUrl, evaluator } = await fixture(t);
+  const headers = await evaluator();
+  const edit = (data: object) => post(baseUrl, '/cart/items', data, headers);
+  await success<Cart>(await edit({ dish_id: 'D0084', quantity: 2 }));
+  const mixed = await success<Cart>(await edit({ dish_id: 'D0079' }));
+  assert.equal(mixed.items.length, 2);
+  assert.equal(mixed.total_paise, 74_200);
+  const travel = mixed.restaurant?.travel_minutes;
+  assert(travel);
+  const longestPrep = Math.max(...mixed.items.map(({ dish }) => dish.prep_minutes));
+  assert.equal(mixed.eta_minutes, longestPrep + travel);
+  await expectError(await edit({ operation: 'set_constraints', constraints: { max_eta_minutes: longestPrep + travel - 1 } }),
+    409, 'ETA_EXCEEDED');
+  const saved = await success<Cart>(await fetch(`${baseUrl}/cart`, { headers }));
+  assert.deepEqual(saved, mixed);
+});
+
 test('two requests against an empty cart version can add only one item', async (t) => {
   const { baseUrl, evaluator } = await fixture(t);
   const headers = await evaluator();

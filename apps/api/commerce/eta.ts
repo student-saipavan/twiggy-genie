@@ -2,7 +2,7 @@ import type { Coordinates, ProfileView } from '../../../src/profile-options.js';
 
 export type Location = { point: Coordinates; source: 'profile_pin' | 'city_anchor' };
 
-const cityAnchors: Record<ProfileView['city'], Coordinates> = {
+export const cityAnchors: Record<ProfileView['city'], Coordinates> = {
   Bengaluru: { lat: 12.9716, lng: 77.5946 },
   Chennai: { lat: 13.0827, lng: 80.2707 },
   Delhi: { lat: 28.6139, lng: 77.2090 },

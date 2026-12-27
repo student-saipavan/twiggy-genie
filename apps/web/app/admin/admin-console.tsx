@@ -2,17 +2,26 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { AdminAccount } from '../../../../src/admin';
+import type { AdminAccount, AdminCustomerRef } from '../../../../src/admin';
 import { adminRequest, AdminRequestError, jsonRequest, messageFor } from './admin-request';
 import { OrdersPanel, RestaurantPanel } from './dashboard';
 import { UserActivityPanel } from './user-activity';
+import { McpActivityPanel } from './mcp-activity';
 
 export function AdminConsole() {
   const [admin, setAdmin] = useState<AdminAccount | null>(null);
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [section, setSection] = useState<'restaurants' | 'orders' | 'activity'>('restaurants');
+  const [section, setSection] = useState<'restaurants' | 'orders' | 'activity' | 'mcp'>('restaurants');
+  const [linkedCustomer, setLinkedCustomer] = useState<AdminCustomerRef | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<string | null>(null);
+
+  function showSection(next: typeof section) {
+    setLinkedCustomer(null);
+    setSelectedOrder(null);
+    setSection(next);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -39,7 +48,7 @@ export function AdminConsole() {
       const { admin } = await adminRequest<{ admin: AdminAccount }>('/auth/login', jsonRequest('POST', {
         email: fields.get('email'), password: fields.get('password'),
       }));
-      setSection('restaurants');
+      showSection('restaurants');
       setAdmin(admin);
     } catch (error) {
       setError(messageFor(error));
@@ -89,13 +98,25 @@ export function AdminConsole() {
         <p className="admin-email">{admin.email}</p>
         {error && <p className="feedback error" role="alert">{error}</p>}
         <nav className="account-nav admin-nav" aria-label="Admin dashboard sections">
-          <button type="button" aria-pressed={section === 'restaurants'} onClick={() => setSection('restaurants')}>Restaurants</button>
-          <button type="button" aria-pressed={section === 'orders'} onClick={() => setSection('orders')}>Orders</button>
-          <button type="button" aria-pressed={section === 'activity'} onClick={() => setSection('activity')}>User activity</button>
+          <button type="button" aria-pressed={section === 'restaurants'} onClick={() => showSection('restaurants')}>Restaurants</button>
+          <button type="button" aria-pressed={section === 'orders'} onClick={() => showSection('orders')}>Orders</button>
+          <button type="button" aria-pressed={section === 'activity'} onClick={() => showSection('activity')}>User activity</button>
+          <button type="button" aria-pressed={section === 'mcp'} onClick={() => showSection('mcp')}>MCP activity</button>
         </nav>
         {section === 'restaurants' && <RestaurantPanel expired={expired} />}
-        {section === 'orders' && <OrdersPanel expired={expired} />}
-        {section === 'activity' && <UserActivityPanel expired={expired} />}
+        {section === 'orders' && <OrdersPanel expired={expired} orderId={selectedOrder} onSelectOrder={setSelectedOrder} onViewCustomer={(customer) => {
+          setLinkedCustomer(customer);
+          setSection('activity');
+        }} />}
+        {section === 'activity' && <UserActivityPanel expired={expired} orderCustomer={linkedCustomer}
+          backLabel={selectedOrder ? 'Back to order details' : 'Back to orders'} onBackToOrders={() => {
+            setLinkedCustomer(null);
+            setSection('orders');
+          }} onViewMcpActivity={(customer) => {
+            setLinkedCustomer(customer);
+            setSection('mcp');
+          }} />}
+        {section === 'mcp' && <McpActivityPanel expired={expired} initialAccount={linkedCustomer} />}
       </main>}
     </div>
   );

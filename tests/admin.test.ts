@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { hashPassword } from '../apps/api/accounts/passwords.js';
-import type { AdminActivity, AdminCustomers, AdminOrders, AdminRestaurant } from '../src/admin.js';
+import type { AdminActivity, AdminCustomers, AdminMcpAccounts, AdminMcpActivity, AdminOrderDetails, AdminOrders, AdminRestaurants } from '../src/admin.js';
 import { expectError, post, withServer } from './support/api.js';
 
 async function fixture(t: TestContext, clock?: () => Date) {
@@ -117,17 +117,105 @@ test('admins can find a registered customer and read their activity without priv
   assert(events.every((event, index) => index === 0 || event.occurredAt <= events[index - 1].occurredAt));
 });
 
+test('MCP activity lists accounts and opens an admin-only timeline scoped to the selected account', async (t) => {
+  const { db, baseUrl, customerEmail, signInAdmin, signUpCustomer } = await fixture(t);
+  const customer = await signUpCustomer();
+  const endpoint = `${baseUrl}/admin/mcp-activity`;
+  const { id } = await db.user.findUniqueOrThrow({ where: { email: customerEmail }, select: { id: true } });
+  await expectError(await fetch(endpoint), 401, 'ADMIN_AUTH_REQUIRED');
+  await expectError(await fetch(`${endpoint}/${id}`, { headers: customer }), 401, 'ADMIN_AUTH_REQUIRED');
+
+  const reply = await post(baseUrl, '/genie/chat', { text: 'show spicy food under 500' }, customer);
+  assert.equal(reply.status, 200);
+  await reply.text();
+  const admin = await signInAdmin();
+  const idle = await db.user.create({ data: { email: `idle-${randomUUID()}@example.test` } });
+  const evaluation = await db.user.create({ data: { mcpActivity: { create: {
+    tool: 'add_to_cart', sessionKind: 'eval', outcome: 'REJECTED', resultCode: 'ALLERGEN_CONFLICT', durationMs: 12,
+  } } } });
+  try {
+    const list = await fetch(endpoint, { headers: admin });
+    assert.equal(list.status, 200);
+    assert.match(list.headers.get('cache-control') ?? '', /no-store/);
+    const { accounts } = await list.json() as AdminMcpAccounts;
+    assert.equal(accounts.find((account) => account.id === idle.id)?.callCount, 0);
+    assert.deepEqual(accounts.find((account) => account.id === evaluation.id), {
+      id: evaluation.id, email: null, city: null, callCount: 1,
+    });
+
+    const response = await fetch(`${endpoint}/${id}`, { headers: admin });
+    assert.equal(response.status, 200);
+    const { events, hasMore } = await response.json() as AdminMcpActivity;
+    assert.equal(hasMore, false);
+    assert(events.some((event) => event.tool === 'search_restaurants' && event.outcome === 'SUCCEEDED'));
+    assert(events.every((event) => event.sessionKind === 'web'));
+    assert.equal(accounts.find((account) => account.email === customerEmail)?.callCount, events.length);
+    assert.deepEqual(events, [...events].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id));
+    assert.deepEqual(Object.keys(events[0]).sort(), [
+      'durationMs', 'id', 'occurredAt', 'orderId', 'outcome', 'resultCode', 'sessionKind', 'tool',
+    ]);
+
+    const empty = await fetch(`${endpoint}/${idle.id}`, { headers: admin });
+    assert.equal(empty.status, 200);
+    assert.deepEqual(await empty.json(), { events: [], hasMore: false });
+    const evaluationResponse = await fetch(`${endpoint}/${evaluation.id}`, { headers: admin });
+    assert.equal(evaluationResponse.status, 200);
+    const evaluationHistory = await evaluationResponse.json() as AdminMcpActivity;
+    assert.deepEqual(evaluationHistory.events.map(({ sessionKind, resultCode }) => [sessionKind, resultCode]), [
+      ['eval', 'ALLERGEN_CONFLICT'],
+    ]);
+    await expectError(await fetch(`${endpoint}/${randomUUID()}`, { headers: admin }), 404, 'CUSTOMER_NOT_FOUND');
+  } finally {
+    await db.user.deleteMany({ where: { id: { in: [idle.id, evaluation.id] } } });
+  }
+});
+
+test('admin activity pagination uses a stable order when several events have the same timestamp', async (t) => {
+  const { db, baseUrl, customerEmail, signInAdmin, signUpCustomer } = await fixture(t);
+  await signUpCustomer();
+  const { id } = await db.user.findUniqueOrThrow({ where: { email: customerEmail }, select: { id: true } });
+  const occurredAt = new Date();
+  await db.userActivity.createMany({
+    data: Array.from({ length: 11 }, () => ({ userId: id, type: 'GENIE_MESSAGE', occurredAt })),
+  });
+  const headers = await signInAdmin();
+  const url = `${baseUrl}/admin/customers/${id}/activity`;
+  const first = await fetch(url, { headers });
+  const second = await fetch(`${url}?page=2`, { headers });
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  const head = await first.json() as AdminActivity;
+  const tail = await second.json() as AdminActivity;
+  assert.equal(head.events.length, 10);
+  assert.equal(head.hasMore, true);
+  assert.equal(tail.events.length, 2);
+  assert.equal(tail.hasMore, false);
+  const expected = await db.userActivity.findMany({
+    where: { userId: id }, orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], select: { id: true },
+  });
+  assert.deepEqual([...head.events, ...tail.events].map(({ id }) => id), expected.map(({ id }) => id));
+  await expectError(await fetch(`${url}?page=0`, { headers }), 400, 'INVALID_INPUT');
+});
+
 test('closing a restaurant blocks existing previews and reopening enables orders visible to admin', async (t) => {
   let now = Date.now();
-  const { db, baseUrl, signInAdmin, signUpCustomer, availability } = await fixture(t, () => new Date(now));
+  const { db, baseUrl, customerEmail, signInAdmin, signUpCustomer, availability } = await fixture(t, () => new Date(now));
   const previous = await db.restaurant.findUniqueOrThrow({ where: { id: 'R004' }, select: { isOpen: true } });
   const admin = await signInAdmin();
   const customer = await signUpCustomer();
-  const restaurants = await fetch(`${baseUrl}/admin/restaurants?city=Hyderabad`, { headers: admin });
-  assert.equal(restaurants.status, 200);
-  const cityList = (await restaurants.json()).restaurants as AdminRestaurant[];
-  assert(cityList.some((restaurant) => restaurant.id === 'R004'));
-  assert(cityList.every((restaurant) => restaurant.city === 'Hyderabad'));
+  const cityUrl = `${baseUrl}/admin/restaurants?city=Hyderabad`;
+  const expected = await db.restaurant.findMany({
+    where: { city: 'Hyderabad' }, select: { id: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }],
+  });
+  assert(expected.length > 10);
+  for (const page of [1, 2]) {
+    const response = await fetch(`${cityUrl}&page=${page}`, { headers: admin });
+    assert.equal(response.status, 200);
+    const { restaurants, hasMore } = await response.json() as AdminRestaurants;
+    assert.deepEqual(restaurants.map(({ id }) => id), expected.slice((page - 1) * 10, page * 10).map(({ id }) => id));
+    assert(restaurants.every(({ city }) => city === 'Hyderabad'));
+    assert.equal(hasMore, expected.length > page * 10);
+  }
 
   try {
     assert.equal((await availability(true, admin)).status, 200);
@@ -156,16 +244,47 @@ test('closing a restaurant blocks existing previews and reopening enables orders
     const { orders } = await overview.json() as AdminOrders;
     const entry = orders.find(({ id }) => id === order.id);
     assert(entry);
+    const owner = await db.user.findUniqueOrThrow({ where: { email: customerEmail }, select: { id: true, email: true } });
+    assert.deepEqual(entry.customer, owner);
+    assert(entry.customer);
     assert.equal(entry.restaurant.name, 'Royal Corner 4');
     assert.equal(entry.total_paise, 22_800);
     assert.equal(entry.status, 'ACCEPTED');
     assert.deepEqual(entry.items, [{ name: 'Veg Dum Biryani (Special)', quantity: 1 }]);
     assert(!('delivery_address' in entry));
 
+    const detailUrl = `${baseUrl}/admin/orders/${order.id}`;
+    await expectError(await fetch(detailUrl), 401, 'ADMIN_AUTH_REQUIRED');
+    await expectError(await fetch(detailUrl, { headers: customer }), 401, 'ADMIN_AUTH_REQUIRED');
+    await expectError(await fetch(`${baseUrl}/admin/orders/${randomUUID()}`, { headers: admin }), 404, 'ORDER_NOT_FOUND');
+    const detail = await fetch(detailUrl, { headers: admin });
+    assert.equal(detail.status, 200);
+    assert.match(detail.headers.get('cache-control') ?? '', /no-store/);
+    const { order: details } = await detail.json() as { order: AdminOrderDetails };
+    assert.equal(details.id, order.id);
+    assert.equal(details.status, 'ACCEPTED');
+    assert.deepEqual(details.customer, owner);
+    assert.deepEqual(details.items, [{
+      dish_id: 'D0084', name: 'Veg Dum Biryani (Special)', quantity: 1, unit_price_paise: 22_800, line_total_paise: 22_800,
+    }]);
+    assert.equal(details.total_paise, details.items[0].line_total_paise);
+    assert.deepEqual(details.history, [
+      { status: 'PLACED', at: details.placed_at },
+      { status: 'ACCEPTED', at: new Date(now).toISOString() },
+    ]);
+    assert(!('delivery_address' in details));
+
     assert.equal((await post(baseUrl, `/orders/${order.id}/cancel`, {}, customer)).status, 200);
     assert.equal((await post(baseUrl, `/orders/${order.id}/cancel`, {}, customer)).status, 200);
-    const { user } = await (await fetch(`${baseUrl}/profile`, { headers: customer })).json() as { user: { id: string } };
-    const timeline = await fetch(`${baseUrl}/admin/customers/${user.id}/activity`, { headers: admin });
+    now += 60_000;
+    const cancelled = await fetch(detailUrl, { headers: admin });
+    assert.equal(cancelled.status, 200);
+    const cancelledOrder = (await cancelled.json() as { order: AdminOrderDetails }).order;
+    assert.equal(cancelledOrder.status, 'CANCELLED');
+    assert.deepEqual(cancelledOrder.history.map(({ status }) => status), ['PLACED', 'ACCEPTED', 'CANCELLED']);
+    const activityUrl = `${baseUrl}/admin/customers/${entry.customer.id}/activity`;
+    await expectError(await fetch(activityUrl, { headers: customer }), 401, 'ADMIN_AUTH_REQUIRED');
+    const timeline = await fetch(activityUrl, { headers: admin });
     assert.equal(timeline.status, 200);
     const { events } = await timeline.json() as AdminActivity;
     assert.deepEqual(events.map(({ type }) => type), ['ORDER_CANCELLED', 'ORDER_PLACED', 'CART_UPDATED', 'ACCOUNT_CREATED']);

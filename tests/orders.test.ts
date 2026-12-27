@@ -167,6 +167,21 @@ test('a total above ₹2,000 requires a distinct second approval, while exactly 
   assert.equal(await db.order.count({ where: { userId: owner.id } }), 2);
 });
 
+test('a high-value second approval retains the original preview expiry', async (t) => {
+  const { user, advance, db } = await fixture(t);
+  const owner = await user();
+  await success<Cart>(await owner.post('/cart/items', { dish_id: 'D0084', quantity: 10 }));
+  const original = await success<Preview>(await owner.post('/orders/preview'));
+  advance(299_999);
+  const second = await success<SecondApproval>(await owner.post('/orders', { confirmation_id: original.confirmation_id }));
+  assert.equal(second.outcome, 'second_confirmation_required');
+  assert.equal(second.expires_at, original.expires_at);
+  advance(1);
+  await expectError(await owner.post('/orders', { confirmation_id: second.confirmation_id }), 409, 'CONFIRMATION_EXPIRED');
+  assert.equal(await db.order.count({ where: { userId: owner.id } }), 0);
+  assert.equal((await success<Cart>(await owner.get('/cart'))).items[0].quantity, 10);
+});
+
 test('competing confirmations place at most one order, empty the cart, and track all stages', async (t) => {
   const { user, advance, db } = await fixture(t);
   const owner = await user();

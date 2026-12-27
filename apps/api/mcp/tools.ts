@@ -1,6 +1,6 @@
 import { McpServer, type CallToolResult, type StandardSchemaWithJSON, type ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { PrismaClient } from '../../../src/generated/prisma/client.js';
+import type { McpOutcome, McpToolName, PrismaClient } from '../../../src/generated/prisma/client.js';
 import type { AccountSession } from '../accounts/sessions.js';
 import { accepted, ApiError } from '../http.js';
 import { changeCart, viewCart } from '../commerce/cart.js';
@@ -8,6 +8,9 @@ import { getMenu, searchRestaurants } from '../commerce/catalogue.js';
 import { cartInput, cartToolInput, menuToolInput, searchInput } from '../commerce/inputs.js';
 import { cancelOrder, placeInput, placeOrder, previewInput, previewOrder, trackOrder, type OrderClock } from '../commerce/orders.js';
 import { cartOutput, menuOutput, orderInput, orderOutput, placeOutput, previewOutput, searchOutput } from './schemas.js';
+
+type ActivityResult = { orderId?: string; resultCode?: string };
+const orderActivity = ({ id, status }: z.output<typeof orderOutput>): ActivityResult => ({ orderId: id, resultCode: status });
 
 function result(data: Record<string, unknown>, isError = false): CallToolResult {
   return {
@@ -24,18 +27,37 @@ export function createTwiggyTools(db: PrismaClient, session: AccountSession, clo
   const cartWrite = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 
   function register<Input, Output extends Record<string, unknown>>(
-    name: string, description: string, inputSchema: StandardSchemaWithJSON<unknown, Input>,
+    name: McpToolName, description: string, inputSchema: StandardSchemaWithJSON<unknown, Input>,
     outputSchema: z.ZodType<Output, Output>, annotations: ToolAnnotations, run: (input: Input) => Promise<Output>,
+    activity?: (output: Output) => ActivityResult,
   ) {
     server.registerTool(name, { description, inputSchema, outputSchema, annotations }, async (input) => {
+      const started = performance.now();
+      let outcome: McpOutcome = 'SUCCEEDED';
+      let details: ActivityResult = {};
       try {
-        return result(outputSchema.parse(await run(input)));
+        const output = outputSchema.parse(await run(input));
+        details = activity?.(output) ?? {};
+        return result(output);
       } catch (error) {
         if (error instanceof ApiError) {
+          outcome = error.status >= 500 ? 'FAILED' : 'REJECTED';
+          details = { resultCode: error.code };
           return result({ error: { code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) } }, true);
         }
+        outcome = 'FAILED';
+        details = { resultCode: 'COMMERCE_UNAVAILABLE' };
         console.error('Twiggy MCP tool failed', { tool: name, kind: error instanceof Error ? error.name : 'UnknownError' });
         return result({ error: { code: 'COMMERCE_UNAVAILABLE', message: 'Twiggy commerce is unavailable. Try again.' } }, true);
+      } finally {
+        try {
+          await db.mcpActivity.create({ data: {
+            userId: session.user.id, sessionKind: session.kind, tool: name, outcome,
+            durationMs: Math.round(performance.now() - started), ...details,
+          } });
+        } catch {
+          console.warn('Could not save Twiggy MCP activity', { tool: name, outcome });
+        }
       }
     });
   }
@@ -52,11 +74,12 @@ export function createTwiggyTools(db: PrismaClient, session: AccountSession, clo
     previewInput, previewOutput, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     (input) => previewOrder(db, session, input, clock));
   register('place_order', 'Use the confirmation_id only after the user approves the preview. Above ₹2,000 the first call returns second_confirmation_required and a new ID. Ask again before using it. On success, use order.id for tracking.',
-    placeInput, placeOutput, cartWrite, (input) => placeOrder(db, session, input, clock));
+    placeInput, placeOutput, cartWrite, (input) => placeOrder(db, session, input, clock),
+    (output) => output.order ? orderActivity(output.order) : { resultCode: 'SECOND_CONFIRMATION_REQUIRED' });
   register('track_order', 'Track one of the current user’s orders using order_id. Includes status, history, and whether cancellation is available.',
-    orderInput, orderOutput, readOnly, ({ order_id }) => trackOrder(db, session, order_id, clock));
+    orderInput, orderOutput, readOnly, ({ order_id }) => trackOrder(db, session, order_id, clock), orderActivity);
   register('cancel_order', 'Cancel one of the current user’s orders using order_id before preparation starts. Use only when the user requests cancellation.',
-    orderInput, orderOutput, { ...cartWrite, idempotentHint: true }, ({ order_id }) => cancelOrder(db, session, order_id, clock));
+    orderInput, orderOutput, { ...cartWrite, idempotentHint: true }, ({ order_id }) => cancelOrder(db, session, order_id, clock), orderActivity);
 
   return server;
 }

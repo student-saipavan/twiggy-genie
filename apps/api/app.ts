@@ -6,12 +6,14 @@ import { commerceRoutes } from './commerce/routes.js';
 import type { OrderClock } from './commerce/orders.js';
 import type { GenieInterpreter } from './genie/model.js';
 import { genieRoutes } from './genie/routes.js';
+import { createWeatherLookup, type WeatherForCity } from './genie/weather.js';
+import { groupRoutes } from './groups/routes.js';
 import { noStore } from './http.js';
 import { mcpEndpoint } from './mcp/endpoint.js';
 
 type AppConfig = {
   secureCookies?: boolean; webOrigins?: readonly string[]; trustProxyHops?: number;
-  orderClock?: OrderClock; interpretGenie?: GenieInterpreter;
+  orderClock?: OrderClock; interpretGenie?: GenieInterpreter; weatherForCity?: WeatherForCity;
 };
 
 export function createApp(db: PrismaClient, config: AppConfig = {}) {
@@ -30,7 +32,11 @@ export function createApp(db: PrismaClient, config: AppConfig = {}) {
   });
   app.all('/mcp', noStore, mcpEndpoint(db, webOrigins, orderClock));
   app.use('/api/admin', adminRoutes(db, { secureCookies, webOrigins, clock: orderClock }));
-  app.use('/api/genie', genieRoutes(db, { webOrigins, clock: orderClock, interpret: config.interpretGenie }));
+  app.use('/api/genie', genieRoutes(db, {
+    webOrigins, clock: orderClock, interpret: config.interpretGenie,
+    weatherForCity: config.weatherForCity ?? createWeatherLookup(),
+  }));
+  app.use('/api/groups', groupRoutes(db, webOrigins, orderClock));
   app.use('/api', accountRoutes(db, { secureCookies, webOrigins }));
   app.use('/api', commerceRoutes(db, webOrigins, orderClock));
   return app;

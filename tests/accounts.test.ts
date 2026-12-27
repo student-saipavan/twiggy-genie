@@ -126,3 +126,31 @@ test('public eval issuance is rate limited even for invalid requests', async (t)
   assert(limited.headers.has('retry-after'));
   await expectError(limited, 429, 'RATE_LIMITED');
 });
+
+test('signing out of one browser keeps the other browser session active', async (t) => {
+  const { db, baseUrl, close } = await withServer();
+  const email = `two-browsers-${randomUUID()}@example.test`;
+  const credentials = { email, password: 'test-two-browser-sessions' };
+  t.after(async () => {
+    try { await db.user.deleteMany({ where: { email } }); }
+    finally { await close(); }
+  });
+
+  const signup = await post(baseUrl, '/auth/signup', {
+    ...credentials,
+    profile: { address: '21 Test Lane', city: 'Chennai', diet: 'eggetarian', allergens: ['soy'], budget: 420 },
+  });
+  assert.equal(signup.status, 201);
+  const first = getCookie(signup);
+  const { user } = await signup.json() as AccountResponse;
+  const login = await post(baseUrl, '/auth/login', credentials);
+  assert.equal(login.status, 200);
+  const second = getCookie(login);
+  assert.notEqual(first, second);
+
+  assert.equal((await post(baseUrl, '/auth/logout', {}, { Cookie: first })).status, 204);
+  await expectError(await fetch(`${baseUrl}/profile`, { headers: { Cookie: first } }), 401, 'AUTH_REQUIRED');
+  const remaining = await fetch(`${baseUrl}/profile`, { headers: { Cookie: second } });
+  assert.equal(remaining.status, 200);
+  assert.deepEqual((await remaining.json() as AccountResponse).user, user);
+});

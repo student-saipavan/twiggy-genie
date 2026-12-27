@@ -2,10 +2,14 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import {
-  applyGenieEvent, formatPaise, isFinalOrderStatus, type GenieCart, type GenieChatTurn, type GenieEvent, type GenieHistory,
+  applyGenieEvent, formatPaise, isFinalOrderStatus, orderStatusLabels, type GenieCart, type GenieChatTurn, type GenieEvent, type GenieHistory,
   type GenieOrder, type GeniePreview, type GenieSuggestion, type GenieTool,
 } from '../../../src/genie-events';
 import { allergenLabels, dietLabels, type ProfileView } from '../../../src/profile-options';
+import { useGenieVoice } from './genie-voice';
+import { GroupHost } from './group-host';
+import type { GroupHostView } from '../../../src/group-orders';
+import { ItemizedBill } from './itemized-bill';
 
 type OrderUpdate = { order: GenieOrder; trackingUnavailable?: boolean };
 
@@ -17,13 +21,10 @@ const prompts = [
   { label: 'Spicy under ₹300', text: 'Show me spicy food under ₹300' },
   { label: 'Vegetarian dishes', text: 'Show me vegetarian options' },
   { label: 'Browse desserts', text: 'Show me desserts' },
+  { label: 'Meal ideas for now', text: 'Suggest a meal for now' },
 ];
 const dishDiet = { veg: 'Vegetarian', egg: 'Contains egg', nonveg: 'Non-vegetarian' };
 const orderStages = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
-const orderLabels: Record<GenieOrder['status'], string> = {
-  PLACED: 'Placed', ACCEPTED: 'Accepted', PREPARING: 'Preparing', OUT_FOR_DELIVERY: 'Out for delivery',
-  DELIVERED: 'Delivered', CANCELLED: 'Cancelled',
-};
 
 function allergenName(value: string) {
   return allergenLabels[value as keyof typeof allergenLabels] ?? value.replaceAll('_', ' ');
@@ -120,13 +121,13 @@ function OrderCard({ order, trackingUnavailable }: OrderUpdate) {
     <section className="genie-order" aria-label="Order tracking" data-status={order.status}>
       <div className="order-card-heading">
         <div><h2>{order.restaurant.name}</h2><span>{total}</span></div>
-        <strong className="order-state" role="status">{orderLabels[order.status]}</strong>
+        <strong className="order-state" role="status">{orderStatusLabels[order.status]}</strong>
       </div>
       {order.status !== 'CANCELLED' && (
         <ol className="order-progress" aria-label="Delivery progress">{orderStages.map((stage) => (
           <li key={stage} aria-current={order.status === stage ? 'step' : undefined}
             data-reached={order.history.some(({ status }) => status === stage)}>
-            <span className="order-stage-marker" aria-hidden="true" />{orderLabels[stage]}
+            <span className="order-stage-marker" aria-hidden="true" />{orderStatusLabels[stage]}
           </li>
         ))}</ol>
       )}
@@ -140,15 +141,7 @@ function OrderCard({ order, trackingUnavailable }: OrderUpdate) {
             onClick={() => setBillOpen((open) => !open)}>{billOpen ? 'Hide bill' : 'View bill'}</button>
           <section className="order-bill" id={billId} aria-labelledby={`${billId}-heading`} hidden={!billOpen}>
             <h3 id={`${billId}-heading`}>Itemized bill</h3>
-            <ul className="receipt-lines">
-              {order.items.map((item) => (
-                <li key={item.dish_id}>
-                  <div><strong>{item.name}</strong><span className="bill-quantity">{item.quantity} × {formatPaise(item.unit_price_paise)}</span></div>
-                  <span>{formatPaise(item.line_total_paise)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="receipt-total"><span>Total</span><strong>{total}</strong></div>
+            <ItemizedBill items={order.items} totalPaise={order.total_paise} />
           </section>
         </>
       )}
@@ -156,9 +149,10 @@ function OrderCard({ order, trackingUnavailable }: OrderUpdate) {
   );
 }
 
-function CartPanel({ cart, busy, expanded, error, send, close, dismiss, showPreview }: {
+function CartPanel({ cart, busy, expanded, error, send, close, dismiss, showPreview, onGroupAdd }: {
   cart: GenieCart | null; busy: boolean; expanded: boolean; error: string | null; send: (message: string) => void;
   close: () => void; dismiss: () => void; showPreview?: () => void;
+  onGroupAdd: (suggestion: GroupHostView['suggestions'][number]) => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const itemCount = cart?.items.reduce((sum, { quantity }) => sum + quantity, 0) ?? 0;
@@ -217,6 +211,7 @@ function CartPanel({ cart, busy, expanded, error, send, close, dismiss, showPrev
         <button type="button" className={showPreview ? 'secondary cart-review' : 'primary'} disabled={busy}
           onClick={showPreview ?? (() => send('Review my cart'))}>{showPreview ? 'Go to preview' : 'Review order'}</button>
       )}
+      <GroupHost restaurant={cart?.restaurant?.is_open ? cart.restaurant.name : undefined} busy={busy} onAdd={onGroupAdd} />
     </aside>
   );
 }
@@ -243,6 +238,10 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
   const cartToggle = useRef<HTMLButtonElement>(null);
   const previewSection = useRef<HTMLElement>(null);
   const profileKey = JSON.stringify(profile);
+  const voice = useGenieVoice(active, (transcript) => {
+    setDraft((existing) => [existing.trimEnd(), transcript].filter(Boolean).join(' ').slice(0, 1_000));
+    composer.current?.focus({ preventScroll: true });
+  });
 
   useEffect(() => {
     const subscriptions = orderStreams.current;
@@ -354,7 +353,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
     };
   }, [followOrder, historyAttempt]);
 
-  async function send(message: string) {
+  async function send(message: string, groupSuggestionId?: string) {
     const text = message.trim();
     if (!text || stream.current || historyStatus !== 'ready') return;
     const controller = new AbortController();
@@ -362,6 +361,7 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
     cartRefresh.current?.abort();
     const id = ++nextTurn.current;
     const approvalId = preview?.approval_id;
+    voice.beforeSend();
     setDraft('');
     setBusy(true);
     setTurns((items) => [...items, { id, user: text, assistant: '', tools: [] }]);
@@ -376,18 +376,34 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
       const response = await fetch('/api/genie/chat', {
         method: 'POST', signal: controller.signal,
         headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
-        body: JSON.stringify({ text, ...(approvalId ? { approval_id: approvalId } : {}) }),
+        body: JSON.stringify({
+          text,
+          ...(groupSuggestionId ? { group_suggestion_id: groupSuggestionId } : approvalId ? { approval_id: approvalId } : {}),
+        }),
       });
       if (!response.ok || !response.body || !response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
         const rejection = await response.json().catch(() => null);
         throw new Error(rejection?.error?.message ?? 'Could not reach Genie. Try again.');
       }
+      let spokenReply = '';
+      let spokenDetails = '';
+      let spokenError = '';
       await readStream(response.body, (event) => {
         update(event);
+        if (event.type === 'delta') spokenReply += event.text;
+        if (event.type === 'error') spokenError = event.message;
         if (event.type === 'cart') { setCart(event.cart); setCartError(null); }
-        if (event.type === 'preview') setPreview(event.preview);
+        if (event.type === 'preview') {
+          setPreview(event.preview);
+          spokenDetails = event.preview ? `In your order: ${event.preview.items.map(({ name, quantity }) => `${quantity} of ${name}`).join(', ')}.` : '';
+        }
+        if (event.type === 'suggestions') {
+          spokenDetails = event.suggestions.map(({ name, restaurant, price_paise }, index) =>
+            `Option ${index + 1}: ${name} from ${restaurant}, ${formatPaise(price_paise)}.`).join(' ');
+        }
         if (event.type === 'order') followOrder(event.order);
       });
+      if (!controller.signal.aborted) voice.speak(spokenError || `${spokenDetails} ${spokenReply}`.trim());
     } catch (error) {
       if (!controller.signal.aborted) {
         setPreview(null);
@@ -400,13 +416,13 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void send(draft);
+    if (voice.micState === 'idle') void send(draft);
   }
 
   function composerKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      void send(draft);
+      if (voice.micState === 'idle') void send(draft);
     }
   }
 
@@ -423,6 +439,11 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
 
   const itemCount = cart?.items.reduce((sum, { quantity }) => sum + quantity, 0) ?? 0;
   const controlsDisabled = busy || historyStatus !== 'ready';
+  const micLabel = voice.micState === 'idle' ? 'Start microphone' : 'Stop microphone';
+  const voiceStatus = voice.micState === 'listening' ? 'Listening…' : voice.micState === 'stopping' ? 'Finishing dictation…'
+    : voice.notice || (voice.capabilities && !voice.capabilities.mic
+      ? 'Microphone dictation is unavailable in this browser. You can still type.'
+      : voice.capabilities && !voice.capabilities.speech ? 'Spoken replies are unavailable in this browser.' : '');
   return (
     <main id="genie-main" tabIndex={-1} className="genie-layout" hidden={!active}>
       <section className="genie-chat" aria-label="Chat with Genie">
@@ -462,6 +483,8 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
             <article className="genie-turn" key={turn.id}>
               <p className="genie-user"><span className="sr-only">You: </span>{turn.user}</p>
               {turn.assistant && <p className="genie-answer"><span className="sr-only">Genie: </span>{turn.assistant}</p>}
+              {turn.weatherSource === 'open-meteo' && <a className="genie-note" href="https://open-meteo.com/"
+                target="_blank" rel="noreferrer">Weather by Open-Meteo</a>}
               {turn.tools.length > 0 && (
                 <details className="tool-trace">
                   <summary>{turn.tools.length} tool {turn.tools.length === 1 ? 'call' : 'calls'}</summary>
@@ -486,17 +509,33 @@ export function Genie({ profile, active }: { profile: ProfileView; active: boole
           {busy && <p className="genie-thinking" role="status">Genie is working…</p>}
         </div>
         <form className="genie-composer" onSubmit={submit}>
-          <div className="genie-composer-field">
+          <div className="genie-composer-toolbar">
             <label htmlFor="genie-message">Message Genie</label>
-            <textarea id="genie-message" ref={composer} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={historyStatus !== 'ready'}
-              onKeyDown={composerKey} rows={1} maxLength={1_000} placeholder="What would you like?" />
+            <div className="genie-voice-actions">
+              <button type="button" className="secondary genie-voice-button" aria-label={micLabel} title={micLabel}
+                disabled={!voice.capabilities?.mic || controlsDisabled || voice.micState === 'stopping'} onClick={voice.toggleMic}>
+                <span className={voice.micState === 'idle' ? 'genie-mic-icon' : 'genie-mic-stop'} aria-hidden="true" />
+              </button>
+              <button type="button" className="secondary genie-voice-button" aria-label="Read replies"
+                title={voice.speaksReplies ? 'Turn off spoken replies' : 'Turn on spoken replies'}
+                aria-pressed={voice.speaksReplies} disabled={!voice.capabilities?.speech} onClick={voice.toggleReplies}>
+                <span className="genie-speaker-icon" aria-hidden="true" />
+              </button>
+            </div>
           </div>
-          <button className="primary" type="submit" disabled={controlsDisabled || !draft.trim()}>Send</button>
+          <textarea id="genie-message" ref={composer} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={historyStatus !== 'ready'}
+            onKeyDown={composerKey} rows={1} maxLength={1_000} placeholder="What would you like?" />
+          <button className="primary" type="submit" disabled={controlsDisabled || voice.micState !== 'idle' || !draft.trim()}>Send</button>
+          {voiceStatus && <p className="genie-voice-status" role="status">{voiceStatus}</p>}
         </form>
       </section>
       <CartPanel cart={cart} busy={controlsDisabled} expanded={cartExpanded} error={cartError} close={closeCart} dismiss={() => setCartExpanded(false)}
         showPreview={preview ? showPreview : undefined}
-        send={(text) => { setCartExpanded(false); void send(text); }} />
+        send={(text) => { setCartExpanded(false); void send(text); }}
+        onGroupAdd={({ id, dish, quantity }) => {
+          setCartExpanded(false);
+          void send(`Add ${quantity} × ${dish} from my group suggestions`, id);
+        }} />
     </main>
   );
 }

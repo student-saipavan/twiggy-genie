@@ -126,6 +126,9 @@ test('registered users can issue a scoped MCP token from their signed-in browser
   await expectError(await fetch(`${baseUrl}/profile`, { headers }), 401, 'AUTH_REQUIRED');
   const found = await rpc<ContentResult>('tools/call', { name: 'search_restaurants', arguments: {} }, headers);
   assert.deepEqual((found.structuredContent as { city: string }).city, 'Pune');
+  const event = await db.mcpActivity.findFirstOrThrow({ where: { userId: user.id } });
+  assert.equal(event.sessionKind, 'mcp');
+  assert.equal(event.tool, 'search_restaurants');
 });
 
 test('MCP preserves catalogue isolation, checkout safeguards, and user ownership across calls', async (t) => {
@@ -148,6 +151,7 @@ test('MCP preserves catalogue isolation, checkout safeguards, and user ownership
   await client.expectRejected('add_to_cart', { dish_id: 'D0084', constraints: { max_total_paise: 20_000 } }, 'BUDGET_EXCEEDED');
   const cart = await client.run<{ version: number }>('add_to_cart', { dish_id: 'D0084', constraints: { max_total_paise: 30_000 } });
   await client.expectRejected('add_to_cart', { operation: 'set_quantity', dish_id: 'D0084', quantity: 2 }, 'BUDGET_EXCEEDED');
+  assert.equal((await client.run<{ version: number }>('view_cart')).version, cart.version);
   assert.deepEqual((await other.run<{ items: unknown[] }>('view_cart')).items, []);
 
   const preview = await client.run<{ confirmation_id: string; total_paise: number }>('preview_order', { expected_version: cart.version });
@@ -162,6 +166,41 @@ test('MCP preserves catalogue isolation, checkout safeguards, and user ownership
   advance(6_000);
   assert.equal((await client.run<{ status: string }>('track_order', args)).status, 'ACCEPTED');
   assert.equal((await client.run<{ status: string }>('cancel_order', args)).status, 'CANCELLED');
+
+  const events = await db.mcpActivity.findMany({ where: { userId: owner.id } });
+  assert.deepEqual([...new Set(events.map(({ tool }) => tool))].sort(), [
+    'add_to_cart', 'cancel_order', 'get_menu', 'place_order', 'preview_order', 'search_restaurants', 'track_order', 'view_cart',
+  ]);
+  assert(events.every(({ sessionKind, durationMs }) => sessionKind === 'eval' && durationMs >= 0));
+  assert(events.some(({ tool, outcome, resultCode }) =>
+    tool === 'add_to_cart' && outcome === 'REJECTED' && resultCode === 'ALLERGEN_CONFLICT'));
+  assert.deepEqual(events.filter(({ orderId }) => orderId === placed.order.id)
+    .map(({ tool, resultCode }) => [tool, resultCode]).sort(), [
+    ['cancel_order', 'CANCELLED'], ['place_order', 'PLACED'], ['track_order', 'ACCEPTED'],
+  ]);
+  assert(!JSON.stringify(events).includes(preview.confirmation_id));
+  assert.equal(await db.mcpActivity.count({ where: { userId: { not: owner.id }, orderId: placed.order.id } }), 0);
+});
+
+test('REST and MCP share the same cart, preview, and order for the same eval user', async (t) => {
+  const { db, baseUrl, evaluator, tools } = await fixture(t);
+  const owner = await evaluator({ allergens: [] });
+  const client = tools(owner.headers);
+  const edited = await post(baseUrl, '/cart/items', { dish_id: 'D1431', constraints: { max_total_paise: 28_000 } }, owner.headers);
+  assert.equal(edited.status, 200);
+  assert.deepEqual(await client.run('view_cart'), await edited.json());
+
+  const restPreview = await post(baseUrl, '/orders/preview', {}, owner.headers);
+  assert.equal(restPreview.status, 200);
+  const { confirmation_id } = await restPreview.json() as { confirmation_id: string };
+  const placed = await client.run<{ outcome: string; order: { id: string; total_paise: number } }>('place_order', { confirmation_id });
+  assert.equal(placed.outcome, 'placed');
+  assert.equal(placed.order.total_paise, 27_200);
+  const tracked = await fetch(`${baseUrl}/orders/${placed.order.id}`, { headers: owner.headers });
+  assert.equal(tracked.status, 200);
+  assert.deepEqual(await tracked.json(), placed.order);
+  await expectError(await post(baseUrl, '/orders', { confirmation_id }, owner.headers), 409, 'CONFIRMATION_INVALID');
+  assert.equal(await db.order.count({ where: { userId: owner.id } }), 1);
 });
 
 test('MCP checkout rotates the confirmation ID for a high-value order', async (t) => {

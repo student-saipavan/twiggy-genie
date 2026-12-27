@@ -5,16 +5,21 @@ import type { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { applyGenieEvent, isFinalOrderStatus, type GenieEvent, type GenieTurn } from '../../../src/genie-events.js';
 import { accountMcpAuthorization } from '../accounts/sessions.js';
 import { orderId, trackOrder, type OrderClock } from '../commerce/orders.js';
+import { ownedGroupSuggestion } from '../groups/routes.js';
 import { accepted, ApiError, apiErrors, authenticated, jsonBody, noStore, requireJson, requireOrigin } from '../http.js';
 import { claimConversation, conversationHistory } from './conversation.js';
 import { genieMcp } from './mcp-client.js';
 import type { GenieInterpreter } from './model.js';
+import { findUsualDish } from './order-memory.js';
 import { runGenieTurn } from './turn.js';
+import type { WeatherForCity } from './weather.js';
 
-const chatInput = z.strictObject({ text: z.string().trim().min(1).max(1_000), approval_id: z.uuidv4().optional() });
+const chatInput = z.strictObject({
+  text: z.string().trim().min(1).max(1_000), approval_id: z.uuidv4().optional(), group_suggestion_id: z.uuidv4().optional(),
+});
 
 export function genieRoutes(db: PrismaClient, options: {
-  webOrigins: readonly string[]; clock: OrderClock; interpret?: GenieInterpreter;
+  webOrigins: readonly string[]; clock: OrderClock; interpret?: GenieInterpreter; weatherForCity: WeatherForCity;
 }) {
   const router = express.Router();
   router.use(noStore);
@@ -99,7 +104,12 @@ export function genieRoutes(db: PrismaClient, options: {
     response.flushHeaders();
     let usage = { input_tokens: 0, output_tokens: 0 };
     try {
-      usage = await runGenieTurn(input, conversation.state, client.call, emit, { ...options, signal });
+      usage = await runGenieTurn(input, conversation.state, client.call, emit, {
+        ...options, signal, defaultBudgetPaise: user.profile.budget * 100,
+        city: user.profile.city,
+        usualDish: (restaurant) => findUsualDish(db, user, options.clock(), restaurant),
+        groupSuggestion: (id) => ownedGroupSuggestion(db, id, user.id, options.clock()),
+      });
     } catch (error) {
       if (!disconnect.signal.aborted) {
         if (!(error instanceof ApiError)) console.error('Twiggy Genie turn failed', { kind: error instanceof Error ? error.name : 'UnknownError' });

@@ -47,11 +47,21 @@ The Blueprint uses Render's free demo plans. The web service can sleep when idle
 
 Try “Find something spicy under ₹300” or “I want spicy food under ₹500” to see options. Choose **Add** or say “Add option 1” to add a dish to your cart. An explicit “Order a vegetarian biryani” prepares a cart preview directly. Follow up with “make it two” or “swap the biryani for something less spicy.” Each checkout preview shows the items, total, and available ETA. Reply **yes** to approve it. Totals above ₹2,000 require a second **yes** after Genie shows the amount again.
 
+Use the **microphone icon** to dictate a message in a browser that supports speech recognition. Allow microphone access, then review or edit the transcript before pressing **Send**. Use the **speaker icon** to turn spoken replies and order previews on or off. Voice features use the browser's speech services and keep the normal checkout confirmation flow. The app sends only the text you submit to the Genie chat API.
+
 After you place an order, its card in the chat updates automatically from Placed through Delivered. If you cancel the order before preparation starts, the card updates to Cancelled.
 
 Genie saves chat messages and tool calls to your account. When you refresh or sign back in, it restores the conversation and the current status of its orders. An order preview returns only while it is still valid for your cart.
 
 Genie can handle common ordering phrases with its local interpreter. For broader phrasing, set `GENIE_MODEL` and `GENIE_MODEL_API_KEY` in the API environment. Optionally set `GENIE_MODEL_BASE_URL` for a different OpenAI-compatible Chat Completions provider that supports function calls. The provider interprets the user's message. Cart updates and approvals are handled by Genie and the MCP server.
+
+Say **“my usual”** or **“my usual from Royal Corner 4”** to preview a dish from your past orders. Genie ranks dishes by how often they appear in your delivered orders in your current city, looking at the most recent 50 orders that were not cancelled. Ties favor the most recent dish. Genie checks the current menu, availability, price, and your restrictions before previewing the dish. It asks for approval before placing a new order.
+
+Genie understands common Romanized Hinglish phrases across turns. Try **“₹300 ke andar kuch teekha dikhao, peanuts mat dalna”**, **“option ek add karo”**, **“do kar do”**, **“paneer ki jagah kuch kam teekha do”**, or **“order cancel karo”**. **“Haan, confirm karo”** confirms only the preview currently shown. An amount above ₹2,000 still requires a second approval.
+
+Choose **Meal ideas for now** or ask **“Suggest a meal for now”**. Genie uses India time and [current weather from Open-Meteo](https://open-meteo.com/) to rank eligible dishes for the selected city. For example, it can prioritize soup or sambar when it rains. The weather request uses the city’s reference coordinates. If weather is unavailable, Genie uses time of day. Suggestions come from open restaurants and respect the customer’s diet, allergens, and budget.
+
+To start a group order, add a dish to choose a restaurant. Open **Group order** in your cart and choose **Create group link**. Friends can use that link to send dish suggestions without an account. The host uses **Refresh suggestions** and chooses which dishes to add. The ordinary preview and approval flow places the order. The link expires after 24 hours, and the host can close it earlier. A link from the local preview is only accessible where that preview is available.
 
 `POST /api/genie/chat` accepts `{"text":"..."}` and streams newline-delimited JSON events. For an approval, also send the `approval_id` from the preview currently shown to the user. The API binds that ID to the account and exact preview stage. `GET /api/genie/cart` reads the cart using MCP. Both accept the web session cookie or an eval bearer token.
 
@@ -84,13 +94,21 @@ $evalSession = Invoke-RestMethod -Method Post -Uri 'http://localhost:3001/api/ev
 Invoke-RestMethod -Uri 'http://localhost:3001/api/profile' -Headers @{ Authorization = "Bearer $($evalSession.token)" }
 ```
 
-Account endpoints reject bodies over 8 KB and rate-limit repeated signup, login, and eval token requests. Limits are per API process. Run `npm run db:prune-accounts` periodically to remove expired sessions, expired order confirmations, and eval users older than seven days. It preserves registered accounts.
+Account endpoints reject bodies over 8 KB and rate-limit repeated signup, login, and eval token requests. Limits are per API process. Run `npm run db:prune-accounts` periodically to remove expired sessions, order confirmations and group links, eval users older than seven days, and MCP activity older than 30 days. It preserves registered accounts.
 
 ## Admin dashboard
 
 Open `/admin` to sign in as an admin. Use **Restaurants** to filter by city and open or close a restaurant. Changes apply to customer search, cart validation, and checkout. **Orders** lists recent simulated orders, with pagination for older entries. **Refresh orders** reads the current simulator statuses.
 
+Admin lists and customer activity histories show up to 10 entries per page. Use **Previous** and **Next** to move between pages.
+
+Select a customer's email in **Orders** to open that customer's activity timeline directly. Orders placed by automated eval accounts appear as **Evaluation order**.
+
+Click an order ID in **Orders** to open its details. The itemized bill uses the prices and quantities saved at checkout. The status timeline shows the simulator stages reached so far, including cancellation when applicable. Use **Refresh details** to check for a status change and **View customer activity** to open the registered customer's timeline.
+
 In **User activity**, search registered customers by email and open a customer's timeline. It records signups, sign-ins, sign-outs, profile updates, MCP token creation, Genie messages, cart changes, and orders placed or cancelled. The timeline shows event labels, timestamps in IST, and order IDs. It omits chat content, addresses, credentials, and automated eval accounts. Existing signups and orders are imported from their stored timestamps. Other events start when the migration is installed.
+
+In **MCP activity**, click a customer’s email to open their tool history, newest first. You can also open it from **User activity**. The account list includes registered customers with zero calls and evaluation accounts with recorded calls. Each entry shows the tool, its outcome, the authenticated session type, the time and duration, and an order ID or result code when available. For example, a rejected cart update can show `ALLERGEN_CONFLICT`. The history covers calls that reach one of the eight tool handlers after the migration and excludes raw tool arguments, chat messages, credentials, and confirmation IDs.
 
 After migrating the database, create an admin with `npm run db:create-admin`. Run it with the same `DATABASE_URL` as the API and supply `TWIGGY_ADMIN_EMAIL` and `TWIGGY_ADMIN_PASSWORD` through the environment. For the local PGlite preview, use `postgresql://postgres:postgres@127.0.0.1:15432/postgres` as `DATABASE_URL`. In PowerShell:
 

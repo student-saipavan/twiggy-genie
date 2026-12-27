@@ -1,8 +1,14 @@
 import type { output } from 'zod';
 import type { cartOutput, orderOutput, previewOutput } from '../apps/api/mcp/schemas.js';
+import type { McpToolName } from './generated/prisma/enums.js';
 
 export type GenieCart = output<typeof cartOutput>;
 export type GenieOrder = output<typeof orderOutput>;
+export const orderStatusLabels: Record<GenieOrder['status'], string> = {
+  PLACED: 'Placed', ACCEPTED: 'Accepted', PREPARING: 'Preparing', OUT_FOR_DELIVERY: 'Out for delivery',
+  DELIVERED: 'Delivered', CANCELLED: 'Cancelled',
+};
+
 export function isFinalOrderStatus(status: GenieOrder['status']) {
   return status === 'DELIVERED' || status === 'CANCELLED';
 }
@@ -23,15 +29,14 @@ export type GenieSuggestion = {
   veg_type: 'veg' | 'egg' | 'nonveg';
   allergens: string[];
 };
-export type GenieTool = 'search_restaurants' | 'get_menu' | 'add_to_cart' | 'view_cart'
-  | 'preview_order' | 'place_order' | 'track_order' | 'cancel_order';
+export type GenieTool = McpToolName;
 
 export type GenieEvent =
   | { type: 'delta'; text: string }
   | { type: 'tool'; id: number; name: GenieTool; status: 'running' | 'done' | 'error'; detail?: string }
   | { type: 'cart'; cart: GenieCart }
   | { type: 'preview'; preview: GeniePreview | null }
-  | { type: 'suggestions'; suggestions: GenieSuggestion[] }
+  | { type: 'suggestions'; suggestions: GenieSuggestion[]; weatherSource?: 'open-meteo' }
   | { type: 'order'; order: GenieOrder }
   | { type: 'error'; message: string }
   | { type: 'done'; usage: { input_tokens: number; output_tokens: number } };
@@ -41,6 +46,7 @@ export type GenieTurn = {
   assistant: string;
   tools: Extract<GenieEvent, { type: 'tool' }>[];
   suggestions?: GenieSuggestion[];
+  weatherSource?: 'open-meteo';
   order?: GenieOrder;
   error?: string;
 };
@@ -54,7 +60,7 @@ export function applyGenieEvent<Turn extends GenieTurn>(turn: Turn, event: Genie
     case 'tool': return {
       ...turn, tools: event.status === 'running' ? [...turn.tools, event] : turn.tools.map((tool) => tool.id === event.id ? event : tool),
     };
-    case 'suggestions': return { ...turn, suggestions: event.suggestions };
+    case 'suggestions': return { ...turn, suggestions: event.suggestions, ...(event.weatherSource ? { weatherSource: event.weatherSource } : {}) };
     case 'order': return { ...turn, order: event.order };
     case 'error': return { ...turn, error: event.message };
     default: return turn;

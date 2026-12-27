@@ -38,6 +38,8 @@ model User {
   orders             Order[]
   genieConversation  GenieConversation?
   activity           UserActivity[]
+  mcpActivity        McpActivity[]
+  groupInvite        GroupInvite?
 
   @@index([email, createdAt])
   @@map("users")
@@ -65,6 +67,40 @@ model UserActivity {
 
   @@index([userId, occurredAt, id])
   @@map("user_activity")
+}
+
+enum McpToolName {
+  search_restaurants
+  get_menu
+  add_to_cart
+  view_cart
+  preview_order
+  place_order
+  track_order
+  cancel_order
+}
+
+enum McpOutcome {
+  SUCCEEDED
+  REJECTED
+  FAILED
+}
+
+model McpActivity {
+  id           Int         @id @default(autoincrement())
+  userId       String      @map("user_id") @db.Uuid
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tool         McpToolName
+  sessionKind  SessionKind @map("session_kind")
+  outcome      McpOutcome
+  resultCode   String?     @map("result_code")
+  orderId      String?     @map("order_id") @db.Uuid
+  durationMs   Int         @map("duration_ms")
+  occurredAt   DateTime    @default(now()) @map("occurred_at")
+
+  @@index([occurredAt, id])
+  @@index([userId])
+  @@map("mcp_activity")
 }
 
 model Profile {
@@ -126,6 +162,7 @@ model Restaurant {
   isOpen      Boolean @map("is_open")
   priceBand   Int     @map("price_band")
   dishes      Dish[]
+  groupInvites GroupInvite[]
 
   @@index([city, cuisine])
   @@map("restaurants")
@@ -144,9 +181,38 @@ model Dish {
   prepMinutes  Int        @map("prep_minutes")
   rating       Float
   cartItems    CartItem[]
+  groupSuggestions GroupSuggestion[]
 
   @@index([restaurantId])
   @@map("dishes")
+}
+
+model GroupInvite {
+  id              String            @id @default(uuid()) @db.Uuid
+  hostId          String            @unique @map("host_id") @db.Uuid
+  host            User              @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  restaurantId    String            @map("restaurant_id")
+  restaurant      Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  expiresAt       DateTime          @map("expires_at")
+  suggestionCount Int               @default(0) @map("suggestion_count")
+  suggestions     GroupSuggestion[]
+
+  @@index([expiresAt])
+  @@map("group_invites")
+}
+
+model GroupSuggestion {
+  id        String      @id @default(uuid()) @db.Uuid
+  inviteId  String      @map("invite_id") @db.Uuid
+  invite    GroupInvite @relation(fields: [inviteId], references: [id], onDelete: Cascade)
+  dishId    String      @map("dish_id")
+  dish      Dish        @relation(fields: [dishId], references: [id], onDelete: Cascade)
+  guestName String      @map("guest_name")
+  quantity  Int
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  @@index([inviteId, createdAt])
+  @@map("group_suggestions")
 }
 
 model Cart {

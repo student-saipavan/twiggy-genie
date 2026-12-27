@@ -51,6 +51,12 @@ The confirmation ID lives in backend code because MCP access is available to cli
 
 The simulator derives order stages from the stored placement timestamp. A cancellation before preparation records a cancellation timestamp and freezes the transition history. Both tracking and cancellation verify order ownership.
 
+### Chat shortcuts and group suggestions
+
+Genie normalizes supported Hinglish phrases before intent parsing. Confirmations still require the approval ID of the displayed preview. Meal suggestions find eligible dishes through MCP, then rank them by the India time meal window and current weather. The weather request sends city reference coordinates to Open-Meteo. Results are cached by city for five minutes and requests time out after 2.5 seconds. A failed or stale response falls back to the meal window.
+
+A group invitation is a time-limited link for one restaurant. The guest page exposes that restaurant's eligible menu and creates suggestions. The host's authenticated session is required to list or close the invitation and to select a suggestion. A host selection uses `add_to_cart` and `preview_order` through MCP, with the normal cart rules and explicit checkout approval.
+
 ## Admin access
 
 The `/admin` page uses `/api/admin` and a separate HTTP-only session cookie scoped to that API. Admin accounts and sessions have dedicated tables. An operator creates accounts with `npm run db:create-admin`. Public signup continues to create customer accounts for Genie.

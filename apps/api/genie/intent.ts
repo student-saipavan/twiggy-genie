@@ -22,6 +22,9 @@ export type FoodRequest = z.output<typeof foodRequest>;
 export type CartRestrictions = Pick<FoodRequest, 'max_total_paise' | 'max_eta_minutes' | 'diet' | 'exclude_allergens'>;
 export type ChatPlan =
   | { kind: 'find'; add: boolean; food: FoodRequest }
+  | { kind: 'usual'; restaurant?: string }
+  | { kind: 'meal' }
+  | { kind: 'group'; suggestionId: string }
   | { kind: 'quantity'; quantity: number; target?: string }
   | { kind: 'swap'; target?: string; replacement?: string; lessSpicy: boolean }
   | { kind: 'remove'; target?: string }
@@ -107,6 +110,7 @@ function foodName(text: string) {
 
 export function localPlan(text: string, food = extractFood(text)): ChatPlan {
   const normalized = text.trim().replace(/[.!?]+$/g, '');
+  if (/^(?:suggest a meal for now|what should i eat now|what can i eat right now)(?:$|[\s,])/i.test(normalized)) return { kind: 'meal' };
   const orderId = normalized.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/i)?.[0];
   if (/^(?:track|where is|status of|check on)\b/i.test(normalized) && /\border\b/i.test(normalized)) return { kind: 'track', orderId };
   if (/^cancel\b/i.test(normalized) && /\border\b/i.test(normalized)) return { kind: 'cancel', orderId };
@@ -132,6 +136,11 @@ export function localPlan(text: string, food = extractFood(text)): ChatPlan {
 
   const foodText = normalized.replace(allergenListPhrase, '');
   const from = foodText.match(/\bfrom\s+([^,.!?]+?)(?=\s+(?:please|under|within|that|for \d)\b|[,!?]|$)/i);
+  const usual = normalized.match(/^(?:please\s+)?(?:(?:order|reorder|add|get me|give me|can i have|i want|i['’]ll have|i['’]d like)\s+)?my usual(?:\s+(?:dish|meal|order))?\b[\s,]*(.*)$/i);
+  if (usual && (!usual[1] || /^(?:from|under|below|less than|up to|at most|within|in \d|no|without|avoid|allergic to|please)\b|^₹/i.test(usual[1]))) {
+    const restaurant = usual[1].match(/^from\s+([^,.!?]+?)(?=\s+(?:under|below|less than|up to|at most|within|in \d|no|without|avoid|allergic to|please)\b|[,!?]|$)/i);
+    return { kind: 'usual', restaurant: restaurant ? foodName(restaurant[1]).slice(0, 100) : undefined };
+  }
   const countPrefix = normalized.match(new RegExp('^(?:(?:please )?(?:order|add|get me|i want|i.d like|give me)\\s+)?' + countPattern + '\\s+(?=[\\p{L}])', 'iu'));
   const countSuffix = normalized.match(new RegExp('\\bfor\\s+' + countPattern + '\\s*$', 'i'));
   food.quantity = count(countPrefix?.[1] ?? countSuffix?.[1]);

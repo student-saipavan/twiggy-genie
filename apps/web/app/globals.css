@@ -120,6 +120,18 @@ form { display: grid; gap: 1rem; }
 .genie-preferences li { background: var(--background); color: var(--quiet); padding: .16rem .5rem; border-radius: var(--radius-sm); font-size: .8125rem; overflow-wrap: anywhere; }
 .genie-cart h2 { margin: 0; font-size: 1.25rem; letter-spacing: -.025em; }
 .genie-cart header p { margin: .15rem 0 0; color: var(--quiet); font-size: .875rem; }
+.group-host { border-top: 1px solid var(--line); margin-top: .75rem; overflow-wrap: anywhere; }
+.group-host > summary { display: flex; align-items: center; gap: .4rem; min-height: 44px; cursor: pointer; font-weight: 650; }
+.group-host > summary::before { content: '▸'; }
+.group-host[open] > summary::before { content: '▾'; }
+.group-host p { margin: .35rem 0; color: var(--quiet); font-size: .875rem; }
+.group-actions, .group-suggestions li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.group-actions { margin-block: .5rem; }
+.group-actions button, .group-suggestions button { padding-inline: .65rem; font-size: .875rem; }
+.group-suggestions { list-style: none; margin: .65rem 0 0; padding: 0; }
+.group-suggestions li { justify-content: space-between; border-top: 1px solid var(--line); padding-block: .5rem; }
+.group-suggestions li div { min-width: 0; }
+.group-guest { margin-inline: auto; }
 .cart-toggle { display: none; flex: none; white-space: nowrap; }
 .genie-thread {
   padding: 1.15rem clamp(1rem, 2.5vw, 1.75rem);
@@ -206,8 +218,48 @@ form { display: grid; gap: 1rem; }
 .order-bill .receipt-lines li > div { min-width: 0; overflow-wrap: anywhere; }
 .bill-quantity { display: block; color: var(--quiet); font-size: .875rem; }
 .genie-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .55rem; border-top: 1px solid var(--line); padding: .75rem clamp(1rem, 2.5vw, 1.75rem); background: var(--background); }
-.genie-composer-field { display: grid; gap: .35rem; }
-.genie-composer-field label { color: var(--quiet); font-size: .875rem; font-weight: 650; }
+.genie-composer-toolbar, .genie-voice-status { grid-column: 1 / -1; }
+.genie-composer-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem .65rem; }
+.genie-composer-toolbar label { color: var(--quiet); font-size: .875rem; font-weight: 650; }
+.genie-voice-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.genie-composer .genie-voice-actions button { min-height: 44px; padding: .35rem .6rem; font-size: .875rem; }
+.genie-voice-button { display: grid; place-items: center; min-width: 44px; }
+.genie-mic-icon, .genie-mic-stop { position: relative; display: block; }
+.genie-mic-icon {
+  width: 14px;
+  height: 9px;
+  border: 2px solid currentColor;
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  margin-top: 3px;
+}
+.genie-mic-icon::before, .genie-mic-icon::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  background: currentColor;
+}
+.genie-mic-icon::before { width: 6px; height: 11px; bottom: 1px; border-radius: 4px; }
+.genie-mic-icon::after { width: 2px; height: 4px; top: 100%; margin-top: 2px; }
+.genie-mic-stop { width: 12px; height: 12px; border-radius: 2px; background: currentColor; }
+.genie-speaker-icon { display: flex; align-items: center; gap: 2px; }
+.genie-speaker-icon::before {
+  content: '';
+  width: 10px;
+  height: 14px;
+  background: currentColor;
+  clip-path: polygon(0 30%, 40% 30%, 100% 0, 100% 100%, 40% 70%, 0 70%);
+}
+.genie-speaker-icon::after { content: '×'; width: 7px; line-height: 1; }
+.genie-voice-button[aria-pressed="true"] .genie-speaker-icon::after {
+  content: '';
+  height: 12px;
+  border-right: 2px solid currentColor;
+  border-radius: 50%;
+}
+.genie-voice-actions button[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
+.genie-voice-status { margin: 0; color: var(--quiet); font-size: .84rem; }
 .genie-composer textarea { width: 100%; border: 1px solid var(--control-border); border-radius: .45rem; padding: .6rem .7rem; resize: vertical; min-height: 48px; max-height: 10rem; background: var(--surface); color: var(--text); }
 .genie-composer textarea::placeholder { color: var(--quiet); }
 .genie-composer button { width: auto; min-height: 48px; margin: 0; }

@@ -4,7 +4,9 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test, type TestContext } from 'node:test';
 import { configuredInterpreter } from '../apps/api/genie/model.js';
+import { createWeatherLookup } from '../apps/api/genie/weather.js';
 import type { GenieCart, GenieEvent, GenieHistory, GenieOrder, GeniePreview } from '../src/genie-events.js';
+import type { GroupHostView, GroupMenu } from '../src/group-orders.js';
 import { expectError, post, withServer } from './support/api.js';
 
 async function fixture(t: TestContext, config?: Parameters<typeof withServer>[0]) {
@@ -28,6 +30,7 @@ async function fixture(t: TestContext, config?: Parameters<typeof withServer>[0]
     ids.push(user.id);
     return {
       id: user.id,
+      headers,
       async send(text: string, approval?: string) {
         const reply = await post(baseUrl, '/genie/chat', { text, ...(approval ? { approval_id: approval } : {}) }, headers);
         assert.equal(reply.status, 200, await reply.clone().text());
@@ -142,6 +145,285 @@ test('Genie applies “I don’t want peanuts” as an allergen restriction', as
   assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
 });
 
+test('Genie handles Hinglish discovery, quantity changes, swaps, confirmation, and cancellation', async (t) => {
+  const { user, db } = await fixture(t);
+  const browser = await user({ city: 'Bengaluru' });
+  const suggestions = (await browser.send('₹300 ke andar kuch teekha dikhao, peanuts mat dalna.'))
+    .find((event) => event.type === 'suggestions')?.suggestions;
+  assert(suggestions?.length);
+  assert(suggestions.every((dish) => dish.spice_level >= 3 && !dish.allergens.includes('peanut') && dish.price_paise < 30_000));
+  assert.deepEqual((await browser.cart()).items, []);
+
+  const shopper = await user();
+  assert.equal([...text(await shopper.send('do kar do')).matchAll(/\?/g)].length, 1);
+  await shopper.seedCart(1, 'D0079');
+  const initial = await shopper.cart();
+  const double = preview(await shopper.send('do kar do'));
+  assert.equal(double.items[0].quantity, 2);
+  const swapped = preview(await shopper.send('paneer ki jagah kuch kam teekha do'));
+  assert.notEqual(swapped.items[0].dish_id, double.items[0].dish_id);
+  assert((await shopper.cart()).items[0].dish.spice_level < initial.items[0].dish.spice_level);
+  assert(!placed(await shopper.send('haan confirm karo')));
+  assert(!placed(await shopper.send('haan', double.approval_id)));
+  assert.equal(await db.order.count({ where: { userId: shopper.id } }), 0);
+  assert(placed(await shopper.send('haan, confirm karo', swapped.approval_id)));
+  const cancelled = await shopper.send('order cancel karo');
+  assert(cancelled.some((event) => event.type === 'order' && event.order.status === 'CANCELLED'));
+});
+
+test('meal ideas fall back to India time when weather is unavailable and respect the profile budget', async (t) => {
+  let now = new Date('2026-12-23T03:00:00.000Z');
+  const weatherForCity = createWeatherLookup(async () => new Response(null, { status: 503 }));
+  const { user } = await fixture(t, { orderClock: () => now, weatherForCity });
+  const shopper = await user({ city: 'Bengaluru', budget: 300, allergens: ['peanut'], diet: 'veg' });
+  const breakfast = await shopper.send('Suggest a meal for now');
+  assert.match(text(breakfast), /breakfast/);
+  assert(!breakfast.some((event) => event.type === 'suggestions' && event.weatherSource));
+  const list = breakfast.find((event) => event.type === 'suggestions')?.suggestions;
+  assert(list?.length);
+  assert(list.every(({ name, price_paise, veg_type, allergens }) =>
+    /idli|dosa|uttapam|upma|poha|paratha|vada/i.test(name) && price_paise <= 30_000 && veg_type === 'veg' && !allergens.includes('peanut')));
+  assert.deepEqual((await shopper.cart()).items, []);
+
+  now = new Date('2026-12-23T08:00:00.000Z');
+  const lunch = await shopper.send('Abhi kya khaun?');
+  assert.match(text(lunch), /lunch/);
+  const lunchPicks = lunch.find((event) => event.type === 'suggestions')?.suggestions;
+  assert(lunchPicks?.length);
+  assert.notEqual(lunchPicks[0].dish_id, list[0].dish_id);
+  const selected = preview(await shopper.send('option ek add karo'));
+  assert.equal(selected.items[0].dish_id, lunchPicks[0].dish_id);
+  assert(selected.total_paise <= 30_000);
+});
+
+test('meal ideas prioritize rainy-day dishes from the user’s city without bypassing checkout constraints', async (t) => {
+  const requests: URL[] = [];
+  const weatherForCity = createWeatherLookup(async (input) => {
+    requests.push(new URL(String(input)));
+    return Response.json({ current: { time: Math.floor(Date.now() / 1_000), temperature_2m: 24, weather_code: 61 } });
+  });
+  const { user } = await fixture(t, { orderClock: () => new Date('2026-12-23T08:00:00.000Z'), weatherForCity });
+  const shopper = await user({ city: 'Bengaluru', budget: 300, allergens: ['peanut'], diet: 'veg' });
+  const first = await shopper.send('Suggest a meal for now');
+  assert.match(text(first), /24°C in Bengaluru/);
+  assert.match(text(first), /rainy weather/);
+  const offer = first.find((event) => event.type === 'suggestions');
+  assert.equal(offer?.weatherSource, 'open-meteo');
+  assert(offer.suggestions.length);
+  assert.match(offer.suggestions[0].name, /soup|sambar|rasam|momos|pakora|samosa|khichdi|chai/i);
+  assert(offer.suggestions.every(({ price_paise, veg_type, allergens }) =>
+    price_paise <= 30_000 && veg_type === 'veg' && !allergens.includes('peanut')));
+  assert.deepEqual((await shopper.cart()).items, []);
+  assert.equal(requests[0].hostname, 'api.open-meteo.com');
+  assert.equal(requests[0].searchParams.get('latitude'), '12.9716');
+  assert.equal(requests[0].searchParams.get('longitude'), '77.5946');
+  assert.deepEqual([...requests[0].searchParams.keys()].sort(), ['current', 'latitude', 'longitude', 'timeformat']);
+
+  const history = await shopper.history();
+  assert.equal(history.turns.at(-1)?.weatherSource, 'open-meteo');
+  const second = await shopper.send('Suggest a meal for now');
+  const choice = second.find((event) => event.type === 'suggestions')!.suggestions[0];
+  assert.equal(requests.length, 1);
+  const previewed = await shopper.send('Add option 1');
+  const quote = preview(previewed);
+  assert.equal(quote.items[0].dish_id, choice.dish_id);
+  assert(quote.total_paise <= 30_000);
+  assert(!used(previewed, 'place_order'));
+  assert(placed(await shopper.send('yes', quote.approval_id)));
+
+  const anotherCity = await user({ city: 'Hyderabad' });
+  await anotherCity.send('Suggest a meal for now');
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].searchParams.get('latitude'), '17.385');
+});
+
+test('stale weather is ignored and meal ideas still return time-based picks', async (t) => {
+  const weatherForCity = createWeatherLookup(async () => Response.json({
+    current: { time: Math.floor(Date.now() / 1_000) - 6_000, temperature_2m: 36, weather_code: 0 },
+  }));
+  const { user } = await fixture(t, { orderClock: () => new Date('2026-12-23T03:00:00.000Z'), weatherForCity });
+  const shopper = await user({ city: 'Bengaluru', budget: 300 });
+  const events = await shopper.send('What should I eat now?');
+  const offer = events.find((event) => event.type === 'suggestions');
+  assert(offer?.suggestions.length);
+  assert.equal(offer.weatherSource, undefined);
+  assert.match(text(events), /breakfast/);
+  assert.doesNotMatch(text(events), /36°C|hot weather/);
+  assert.deepEqual((await shopper.cart()).items, []);
+});
+
+test('group links accept guest suggestions while only the host can add them and confirm the order', async (t) => {
+  let now = Date.now();
+  const { user, baseUrl, db } = await fixture(t, { orderClock: () => new Date(now) });
+  const host = await user({ allergens: ['dairy'] });
+  const friend = await user();
+  await expectError(await fetch(`${baseUrl}/groups/host`), 401, 'AUTH_REQUIRED');
+  await expectError(await post(baseUrl, '/groups/host', {}, host.headers), 409, 'GROUP_RESTAURANT_REQUIRED');
+  await host.seedCart(1, 'D0084');
+  const created = await post(baseUrl, '/groups/host', {}, host.headers);
+  assert.equal(created.status, 200);
+  const { group } = await created.json() as { group: GroupHostView };
+  assert.equal(group.restaurant, 'Royal Corner 4');
+  const shared = await fetch(`${baseUrl}/groups/${group.id}`);
+  assert.equal(shared.status, 200);
+  const menu = await shared.json() as GroupMenu;
+  assert.deepEqual(Object.keys(menu).sort(), ['city', 'dishes', 'restaurant']);
+  assert(menu.dishes.some(({ id }) => id === 'D0084'));
+  assert(!menu.dishes.some(({ id }) => id === 'D0079'));
+  const publicPath = `/groups/${group.id}/suggestions`;
+  await expectError(await post(baseUrl, publicPath, { guestName: 'Anu', dishId: 'D0079', quantity: 1 }), 409, 'SUGGESTION_UNAVAILABLE');
+  const added = await post(baseUrl, publicPath, { guestName: 'Anu', dishId: 'D0084', quantity: 1 });
+  assert.equal(added.status, 201);
+  assert.equal((await host.cart()).items[0].quantity, 1);
+  const inbox = await fetch(`${baseUrl}/groups/host`, { headers: host.headers });
+  const { group: current } = await inbox.json() as { group: GroupHostView };
+  const suggestionId = current.suggestions[0]?.id;
+  assert(suggestionId);
+  const forbiddenClose = await fetch(`${baseUrl}/groups/host/${group.id}`, { method: 'DELETE', headers: friend.headers });
+  await expectError(forbiddenClose, 404, 'GROUP_NOT_FOUND');
+  const denied = await post(baseUrl, '/genie/chat', { text: 'Add', group_suggestion_id: suggestionId }, friend.headers);
+  assert.match(await denied.text(), /group suggestion is unavailable/);
+  assert.deepEqual((await friend.cart()).items, []);
+
+  const review = await post(baseUrl, '/genie/chat', { text: 'Add suggestion', group_suggestion_id: suggestionId }, host.headers);
+  const events = (await review.text()).trim().split('\n').map((line) => JSON.parse(line) as GenieEvent);
+  const quote = preview(events);
+  assert.equal(quote.items[0].quantity, 2);
+  assert.equal(await db.order.count({ where: { userId: host.id } }), 0);
+  assert(placed(await host.send('yes', quote.approval_id)));
+  assert.equal(await db.order.count({ where: { userId: host.id } }), 1);
+
+  now += 24 * 60 * 60 * 1_000;
+  await expectError(await fetch(`${baseUrl}/groups/${group.id}`), 404, 'GROUP_NOT_FOUND');
+  await expectError(await post(baseUrl, publicPath, { guestName: 'Anu', dishId: 'D0084', quantity: 1 }), 404, 'GROUP_NOT_FOUND');
+});
+
+test('closing a group link also invalidates suggestions already loaded by the host', async (t) => {
+  const { user, baseUrl, db } = await fixture(t);
+  const host = await user();
+  await host.seedCart(1);
+  const response = await post(baseUrl, '/groups/host', {}, host.headers);
+  assert.equal(response.status, 200);
+  const { group } = await response.json() as { group: GroupHostView };
+  const suggested = await post(baseUrl, `/groups/${group.id}/suggestions`, { guestName: 'Mira', dishId: 'D0084', quantity: 2 });
+  assert.equal(suggested.status, 201);
+  const inbox = await fetch(`${baseUrl}/groups/host`, { headers: host.headers });
+  assert.equal(inbox.status, 200);
+  const { group: updated } = await inbox.json() as { group: GroupHostView };
+  const suggestionId = updated.suggestions[0]?.id;
+  assert(suggestionId);
+  const before = await host.cart();
+  assert.equal((await fetch(`${baseUrl}/groups/host/${group.id}`, { headers: host.headers, method: 'DELETE' })).status, 204);
+  await expectError(await fetch(`${baseUrl}/groups/${group.id}`), 404, 'GROUP_NOT_FOUND');
+
+  const retry = await post(baseUrl, '/genie/chat', { text: 'Add suggestion', group_suggestion_id: suggestionId }, host.headers);
+  assert.equal(retry.status, 200);
+  assert.match(await retry.text(), /group suggestion is unavailable/i);
+  assert.deepEqual(await host.cart(), before);
+  assert.equal(await db.order.count({ where: { userId: host.id } }), 0);
+});
+
+test('“My usual” ranks delivered dishes and previews the current price before approval', async (t) => {
+  let now = Date.now();
+  const { user, db } = await fixture(t, { orderClock: () => new Date(now) });
+  const shopper = await user();
+
+  for (const dish of ['D0084', 'D0084', 'D0079']) {
+    await shopper.seedCart(1, dish);
+    const quote = preview(await shopper.send('Review my cart'));
+    assert(placed(await shopper.send('yes', quote.approval_id)));
+    now += 120_000;
+  }
+  // Including either the cancelled or the in-flight order would make D0079 win the recency tie.
+  for (const cancel of [true, false]) {
+    await shopper.seedCart(1, 'D0079');
+    const quote = preview(await shopper.send('Review my cart'));
+    const result = placed(await shopper.send('yes', quote.approval_id));
+    assert(result?.type === 'order');
+    if (cancel) {
+      assert((await shopper.send(`Cancel order ${result.order.id}`)).some((event) =>
+        event.type === 'order' && event.order.status === 'CANCELLED'));
+    }
+  }
+
+  const oldPrice = await db.dish.findUniqueOrThrow({ where: { id: 'D0084' }, select: { price: true } });
+  try {
+    await db.dish.update({ where: { id: 'D0084' }, data: { price: 248 } });
+    const limited = await shopper.send('My usual under ₹230');
+    assert(!used(limited, 'add_to_cart'));
+    assert.deepEqual((await shopper.cart()).items, []);
+    assert(!used(await shopper.send('my usual'), 'add_to_cart'));
+
+    const offered = await shopper.send('Can I have my usual from Royal Corner 4 below ₹300');
+    assert.match(text(offered), /2 of your delivered orders/);
+    const quote = preview(offered);
+    assert.equal(quote.items[0].dish_id, 'D0084');
+    assert.equal(quote.total_paise, 24_800);
+    assert(used(offered, 'get_menu') && used(offered, 'add_to_cart') && used(offered, 'preview_order'));
+    assert(!used(offered, 'place_order'));
+
+    const refreshed = preview(await shopper.send('my usual'));
+    assert.equal(refreshed.items[0].quantity, 1);
+    assert.notEqual(refreshed.approval_id, quote.approval_id);
+    assert(!placed(await shopper.send('yes', quote.approval_id)));
+    assert.equal(await db.order.count({ where: { userId: shopper.id } }), 5);
+    assert(placed(await shopper.send('yes', refreshed.approval_id)));
+    assert.equal(await db.order.count({ where: { userId: shopper.id } }), 6);
+  } finally {
+    await db.dish.update({ where: { id: 'D0084' }, data: oldPrice });
+  }
+});
+
+test('“My usual” keeps history private and rechecks current restrictions and restaurant availability', async (t) => {
+  let now = Date.now();
+  const { user, db } = await fixture(t, { orderClock: () => new Date(now) });
+  const shopper = await user();
+  await shopper.seedCart(1, 'D0079');
+  const quote = preview(await shopper.send('Review my cart'));
+  assert(placed(await shopper.send('yes', quote.approval_id)));
+  now += 120_000;
+
+  const other = await user();
+  const empty = await other.send('My usual');
+  assert.match(text(empty), /couldn’t find a delivered order/);
+  assert(!used(empty, 'get_menu'));
+  assert.deepEqual((await other.cart()).items, []);
+
+  await db.profile.update({ where: { userId: shopper.id }, data: { city: 'Chennai' } });
+  const moved = await shopper.send('My usual');
+  assert.match(text(moved), /in your current city/);
+  assert(!used(moved, 'get_menu'));
+
+  await db.profile.update({ where: { userId: shopper.id }, data: { city: 'Hyderabad', allergens: ['dairy'] } });
+  const allergy = await shopper.send('My usual');
+  assert(used(allergy, 'get_menu'));
+  assert(!used(allergy, 'add_to_cart'));
+  assert.deepEqual((await shopper.cart()).items, []);
+
+  await db.profile.update({ where: { userId: shopper.id }, data: { allergens: [] } });
+  const restaurant = await db.restaurant.findUniqueOrThrow({ where: { id: 'R004' }, select: { isOpen: true } });
+  try {
+    await db.restaurant.update({ where: { id: 'R004' }, data: { isOpen: false } });
+    const closed = await shopper.send('My usual');
+    assert.match(text(closed), /currently closed/);
+    assert(!used(closed, 'add_to_cart'));
+  } finally {
+    await db.restaurant.update({ where: { id: 'R004' }, data: restaurant });
+  }
+
+  const originalDish = await db.dish.findUniqueOrThrow({ where: { id: 'D0079' }, select: { vegType: true } });
+  try {
+    await db.dish.update({ where: { id: 'D0079' }, data: { vegType: 'nonveg' } });
+    const diet = await shopper.send('My usual');
+    assert(used(diet, 'get_menu'));
+    assert(!used(diet, 'add_to_cart'));
+    assert.deepEqual((await shopper.cart()).items, []);
+    assert.equal(await db.order.count({ where: { userId: shopper.id } }), 1);
+  } finally {
+    await db.dish.update({ where: { id: 'D0079' }, data: originalDish });
+  }
+});
+
 test('chat history restores only the signed-in user’s turns, valid preview, and current order', async (t) => {
   let now = Date.now();
   const { user, baseUrl } = await fixture(t, { orderClock: () => new Date(now) });
@@ -254,6 +536,21 @@ test('a high-value preview requires two approvals bound to separate turns and to
   assert.equal(await db.order.count({ where: { userId: owner.id } }), 0);
   assert(placed(await owner.send('yes', second.approval_id)));
   assert.equal(await db.order.count({ where: { userId: owner.id } }), 1);
+});
+
+test('a Hinglish approval with an edit creates a new preview without placing the order', async (t) => {
+  const { user, db } = await fixture(t);
+  const owner = await user();
+  await owner.seedCart(1);
+  const original = preview(await owner.send('Review my cart'));
+  const edit = await owner.send('Haan, lekin do kar do', original.approval_id);
+  const replacement = preview(edit);
+  assert.equal(replacement.items[0].quantity, 2);
+  assert.notEqual(replacement.approval_id, original.approval_id);
+  assert(!used(edit, 'place_order'));
+  assert.equal(await db.order.count({ where: { userId: owner.id } }), 0);
+  assert(!placed(await owner.send('haan', original.approval_id)));
+  assert(placed(await owner.send('haan, confirm karo', replacement.approval_id)));
 });
 
 test('live order updates are owner-only and stream every stage through delivery', async (t) => {

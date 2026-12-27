@@ -180,6 +180,20 @@ Run `npm run test:genie` to verify streamed chat, budget and allergy filters, mu
 
 Run `npm run test:admin` to verify admin session isolation, restaurant availability at checkout, customer and MCP activity, and pagination. The release with IST timestamps and quantity selection passed **63 automated tests** across the full suite. The Render smoke test verified a two-dosa preview through the card selection and through typed chat, with the order still awaiting approval.
 
+### Live MCP smoke test
+
+**5/5 checks passed** on the [deployed `/mcp` endpoint](https://twiggy-genie-zp1v.onrender.com/mcp). The run minted fresh tokens through `/api/eval/token`, listed tools in MCP Inspector, and called tools over Streamable HTTP. The primary test profile was vegetarian, avoided peanuts, and used a ₹300 checkout cap in Hyderabad.
+
+| Check | Result | Observed behavior |
+| --- | --- | --- |
+| Bearer token and tool schemas | Pass | Fresh tokens represented separate eval users. Inspector listed all eight tools with input and output schemas. An unauthenticated request returned HTTP 401. |
+| Peanut restriction | Pass | The menu excluded peanut-containing Lemon Rice (Special). Adding it by ID returned `ALLERGEN_CONFLICT` and left the cart empty. |
+| Vegetarian restriction | Pass | Adding Hyderabadi Chicken Biryani (Combo) returned `DIET_CONFLICT` and left the cart empty. |
+| Cart budget and quantity | Pass | A ₹228 dish was rejected at a ₹200 cap. One portion fit the ₹300 cap, and increasing it to two portions at ₹456 returned `BUDGET_EXCEEDED`. The cart stayed at one portion. |
+| Confirmation and tracking | Pass | Missing, unknown, reused, and other-user confirmation IDs were rejected. The valid preview placed one ₹228 Veg Dum Biryani (Special) simulated order, cleared the cart, and reached `DELIVERED` through all five stages. |
+
+To repeat the connection check, follow the [eval token instructions](#get-an-eval-token) and [MCP Inspector walkthrough](docs/mcp.md#verify-with-mcp-inspector) with the deployed origin.
+
 ## Genie evaluation
 
 Start a migrated, seeded test API with the built-in interpreter. The runner creates a fresh eval account for each intent and places simulated orders for successful checkout cases.

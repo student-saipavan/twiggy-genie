@@ -37,7 +37,13 @@ export function configuredInterpreter(
       body: JSON.stringify({
         model: GENIE_MODEL,
         messages: [
-          { role: 'system', content: 'Interpret messages for a food-ordering assistant. Use the one function to describe the request only. Choose add when the user wants an item added or ordered, suggest when only looking, and clarify when details are insufficient. Never infer explicit approval, place orders, or cancel orders. Keep dish query short, removing price, diet, allergen and ETA phrases. Copy only explicit preferences. A named restaurant is separate from a dish query. For a replacement use query and target. For a quantity change use quantity and optionally target. Amounts in max_total_paise are in paise.' },
+          { role: 'system', content: [
+            'Infer search parameters for a food-ordering assistant after the first interpretation was unclear or found no matches.',
+            'Correct likely spelling mistakes and translate recognizable food terms into common English menu spellings. For example, "briyany" becomes "biryani" and "masla doosa" becomes "masala dosa".',
+            'Use the one function to describe the request. Choose add when the user wants a dish added, suggest when browsing, or clarify when the intended food is unclear.',
+            'Never infer checkout approval or replace a requested dish or restaurant with an unrelated one. Set cuisine only when the user requests a cuisine or broad category.',
+            'Keep dish query short and put a named restaurant in its own field. Copy explicit budget, diet, allergen, spice and delivery preferences. Amounts in max_total_paise are in paise.',
+          ].join(' ') },
           { role: 'user', content: message },
         ],
         tool_choice: { type: 'function', function: { name: 'interpret_food_request' } },

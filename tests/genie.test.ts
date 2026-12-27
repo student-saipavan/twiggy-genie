@@ -716,7 +716,7 @@ test('Genie recommends one eligible dish while browsing and previews a delegated
   const eligible = catalogue.filter(({ allergens }) => !allergens.includes('peanut'));
   assert(eligible.length >= 3);
 
-  const browsed = await shopper.send('I want biryani under 300');
+  const browsed = await shopper.send('I want a best biryani under Rs 300');
   const offer = browsed.find((event) => event.type === 'suggestions');
   assert(offer && offer.suggestions.length === 3, text(browsed));
   const [recommended, ...others] = offer.suggestions;
@@ -744,6 +744,24 @@ test('Genie recommends one eligible dish while browsing and previews a delegated
   assert.match(text(delegated), /Lowest-priced match/i);
   assert(!placed(delegated));
   assert(placed(await shopper.send('yes', quote.approval_id)));
+});
+
+test('Genie explains why a full cart budget blocks more recommendations', async (t) => {
+  const { user } = await fixture(t);
+  const shopper = await user();
+  await shopper.seedCart(1, 'D0079');
+  const before = await shopper.cart();
+  const message = 'I want a best biryani under Rs 300';
+  const blocked = await shopper.send(message);
+  assert.match(text(blocked), /cart already has ₹286 of food from Royal Corner 4.*₹13\.99 left.*clear your cart/i);
+  assert(!blocked.some((event) => event.type === 'suggestions'));
+  assert(!used(blocked, 'add_to_cart'));
+  assert.deepEqual(await shopper.cart(), before);
+
+  await shopper.send('Clear my cart');
+  const browsed = await shopper.send(message);
+  assert(browsed.some((event) => event.type === 'suggestions' && event.suggestions.length > 0), text(browsed));
+  assert.deepEqual((await shopper.cart()).items, []);
 });
 
 test('Genie separates Rs budgets, spice preferences and meal descriptions from dish names', async (t) => {

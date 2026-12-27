@@ -398,6 +398,11 @@ export async function runGenieTurn(input: {
           if (food.restaurant) {
             return reply(`I couldn’t find an available match from ${food.restaurant} within your preferences and limits. Which other restaurants should I check?`);
           }
+          if (cart.restaurant) {
+            const cap = currentRestrictions(cart, food).max_total_paise;
+            const remaining = cap === undefined ? '' : ` You have ${formatPaise(Math.max(0, cap - cart.total_paise))} left within your budget.`;
+            return reply(`Your cart already has ${formatPaise(cart.total_paise)} of food from ${cart.restaurant.name}.${remaining} I couldn’t find a matching dish you can add from this restaurant. Would you like to clear your cart and search again?`);
+          }
           const match = food.query ? `an available match for “${food.query}”`
             : food.cuisine === 'Desserts' ? 'an available dessert' : 'an available match';
           return reply(`I couldn’t find ${match} within your preferences and limits. ${budget === undefined

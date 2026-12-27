@@ -18,6 +18,18 @@ Twiggy Genie is a simulated food delivery app built for India AI Open. Genie use
 | Extras | Voice input and spoken replies, common Hinglish phrases, “my usual” from past orders, group meal suggestions, and meal ideas based on city weather and time of day. |
 | Admin | Separate sign-in, restaurant availability controls, order details and bills, customer activity, and per-user MCP call history. |
 
+## AI usage log
+
+Codex assisted with planning, implementation, debugging, tests, documentation, and deployment. I chose the project milestones and chat behavior, tested interactions in the browser, and reported issues such as wording misses and the scrolling quantity selector. I used those examples to direct fixes and verify the expected behavior.
+
+| Stage | How AI helped | How the work was checked |
+| --- | --- | --- |
+| Planning and implementation | Codex helped break the brief into milestones and implement the commerce API, MCP tools, Genie chat, and admin dashboard. | Checked the required API paths, tool names, and checkout flow. MCP Inspector verified the eight tool schemas. |
+| Chat and UI fixes | Codex investigated examples where Genie misread wording or lost a budget across turns. It added regression tests and replaced the quantity dropdown with inline buttons. | The follow-up budget test checks that the original cap stays in effect. Desktop and mobile browser tests verified that the buttons update the total and preview without jumping the chat. |
+| Evaluation and release | Codex helped run the sample-intent evals, move the approved records to Neon, and test the deployed service. | Compared the migrated data and verified a live chat write in Neon. Ran five live MCP checks covering auth, peanuts, vegetarian diet, budget, and checkout through delivery. See the [live results](#live-mcp-smoke-test) and [sample-intent results](#measured-results). |
+
+In the running app, Genie's optional hosted LLM fallback helps interpret unfamiliar wording and typos. The commerce backend enforces diet, allergens, budgets, and confirmation IDs. Genie shows the order preview and waits for the user's approval before calling checkout.
+
 ## Run locally
 
 Use Node.js 22.12+ in the 22.x line, or Node.js 24+. Run the commands from the repository root. Copy `.env.example` to `.env`. To use the included local PostgreSQL database, start Docker before running Compose. For an existing PostgreSQL database, set `DATABASE_URL` in `.env` and skip Compose. Prisma migrations can also use `DIRECT_DATABASE_URL` if the application URL goes through a pooler.

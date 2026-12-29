@@ -56,9 +56,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the request flow, account boundaries,
 
 ## Deploy
 
-The [Render Blueprint](render.yaml) defines one Node.js web service in Singapore. The live service uses PostgreSQL on Neon Free in the same region. The build caches the official catalogue archive. On startup the app applies migrations, seeds PostgreSQL, and serves the web app and API on the same origin.
+The [Render Blueprint](render.yaml) defines one Node.js web service in Singapore. The live service uses PostgreSQL on Neon Free in the same region. Render starts the web app and API with `npm start` on the same origin. Database migrations and catalogue seeding run separately so an idle instance can wake up sooner.
 
-For a new deployment, create a PostgreSQL database first. [Open the Render setup for Twiggy Genie](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fstudent-saipavan%2Ftwiggy-genie) and use `main`. Set `DATABASE_URL` to the pooled connection and `DIRECT_DATABASE_URL` to the direct connection for Prisma migrations. Enter both in Render's private environment settings.
+For a new deployment, create a PostgreSQL database first. In a private shell, set `DATABASE_URL` to the pooled connection and `DIRECT_DATABASE_URL` to the direct connection for Prisma migrations. Run `npm ci`, `npm run db:generate`, `npm run db:migrate`, and `npm run db:seed` from the repository root. Then enter both connection strings in Render's private environment settings during setup. Apply new migrations and catalogue changes separately before deploying a version that needs them. [Open the Render setup for Twiggy Genie](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fstudent-saipavan%2Ftwiggy-genie) and use `main`.
 
 | Route on the deployed HTTPS origin | Purpose |
 | --- | --- |

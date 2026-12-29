@@ -80,7 +80,7 @@ The dashboard updates the availability field used by search, cart validation, an
 
 ## Deployment and verification
 
-In development, Next.js proxies `/api` to the Express process. The deployment entry in [apps/server.ts](apps/server.ts) handles `/api`, `/mcp`, and `/health` with Express, then serves the remaining routes through Next.js. The [Render Blueprint](render.yaml) provisions the web service and prepares the dataset archive during build. Prisma applies migrations over the direct Neon connection, and seeding and application queries use the pooled connection. Both connection strings are private Render environment settings. The web UI and MCP retain one public HTTPS origin.
+In development, Next.js proxies `/api` to the Express process. The deployment entry in [apps/server.ts](apps/server.ts) handles `/api`, `/mcp`, and `/health` with Express, then serves the remaining routes through Next.js. The [Render Blueprint](render.yaml) starts the web service with `npm start`. Database initialization runs separately from startup. Prisma applies migrations over the direct Neon connection, and seeding and application queries use the pooled connection. Both connection strings are private Render environment settings. The web UI and MCP retain one public HTTPS origin.
 
 ### Cutover to Neon
 
